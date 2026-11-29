@@ -50,7 +50,6 @@ import { clearToken, isAuthenticated, setToken } from "./auth";
 import {
   AppShell,
   ExecutionTable,
-  MetricCard,
   Panel,
   ParameterFormGenerator,
   PipelineCard,
@@ -61,7 +60,7 @@ import {
   ThemeToggle,
   ToolsPanel,
 } from "./components";
-import { PhaseRail, StageTrack, StructurePanel, phaseCounts } from "./domain";
+import { ScoreChart, StageTrack, StructurePanel, countBy } from "./domain";
 import { isPdbName } from "./pdb";
 
 function usePolling(loader, deps, intervalMs = 6000) {
@@ -142,17 +141,12 @@ function AuthShell({ eyebrow, title, description, wide = false, children }) {
           <LogoMark />
           <div>
             <strong>Protein Redesign</strong>
-            <span>Three-phase bench</span>
+            <span>Multi-stage workspace</span>
           </div>
         </div>
         <div className="login-hero-story">
-          <h2>Refine. Dock. Optimize.</h2>
-          <p>One workspace for a multi-phase protein redesign: structure refinement, global docking, then interaction optimization. Each phase keeps its files, scores, and structures.</p>
-          <ol className="phase-legend">
-            <li><span>01</span><div><strong>Refinement</strong><em>gnn_refine</em></div></li>
-            <li><span>02</span><div><strong>Docking</strong><em>gramm</em></div></li>
-            <li><span>03</span><div><strong>Interaction</strong><em>protein_ea</em></div></li>
-          </ol>
+          <h2>Structures, stages, and scores.</h2>
+          <p>A workspace for multi-stage protein redesign. Compose a run from the tools you have, follow every stage, and inspect the structures and metrics it produces.</p>
         </div>
         <div className="login-hero-footer">
           <ThemeToggle />
@@ -407,16 +401,17 @@ function DashboardPage({ user }) {
   return (
     <ProtectedLayout
       title="Dashboard"
-      subtitle="Operational overview of pipelines, stage tools and recent failures"
+      subtitle="Pipelines, tools, and the stages they report"
       user={user}
     >
       {error ? <div className="error-box">{error}</div> : null}
-      <PhaseRail counts={phaseCounts(data?.pipelines)} />
-      <div className="metrics-grid">
-        <MetricCard label="Active pipelines" value={data?.kpis?.pipelines_active ?? "--"} />
-        <MetricCard label="Running executions" value={data?.kpis?.executions_in_progress ?? "--"} />
-        <MetricCard label="Recent failures" value={data?.kpis?.recent_failures ?? "--"} />
-        <MetricCard label="Tools available" value={data?.tools?.length ?? "--"} />
+      <div className="dashboard-grid">
+        <Panel title="Runs by status" description="Counted from the pipelines in view">
+          <ScoreChart points={countBy(data?.pipelines, (row) => row.status)} />
+        </Panel>
+        <Panel title="Runs by current stage" description="Stage names come from each pipeline">
+          <ScoreChart points={countBy(data?.pipelines, (row) => row.current_stage)} />
+        </Panel>
       </div>
       <div className="dashboard-grid">
         <Panel title="Pipeline executions" description="Pipelines ordered by recent activity">
@@ -947,7 +942,15 @@ function ProjectsPage({ user }) {
                         {project.group_id ? ` · Group #${project.group_id}` : " · Personal"}
                       </div>
                     </div>
-                    <div className="table-secondary">{pipelines.length} pipelines</div>
+                    <div className="status-tally">
+                      <span>{pipelines.length} pipelines</span>
+                      {countBy(pipelines, (pipeline) => pipeline.status).map((item) => (
+                        <span className="status-tally-item" key={item.label}>
+                          <StatusBadge status={item.label} />
+                          <span>{item.value}</span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
                   <div className="inline-form">
                     <input
@@ -2277,31 +2280,15 @@ function formatPipelineLabel(pipelineId) {
 }
 
 function MiniBarChart({ title, points, formatter, unit }) {
-  const numericPoints = (points || []).filter((point) => Number.isFinite(point.value));
-  const maxValue = numericPoints.length ? Math.max(...numericPoints.map((point) => Math.abs(point.value))) : 0;
-
+  const format = (value) => {
+    if (formatter) return formatter(value);
+    if (unit === "s") return formatSeconds(value);
+    return formatMetricValue(value);
+  };
   return (
     <div className="chart-block">
-      <div className="eyebrow">{title}</div>
-      <div className="chart-stack">
-        {numericPoints.length ? numericPoints.map((point) => {
-          const width = maxValue ? Math.max((Math.abs(point.value) / maxValue) * 100, 4) : 0;
-          const label = formatter
-            ? formatter(point.value)
-            : unit === "s"
-              ? formatSeconds(point.value)
-              : formatMetricValue(point.value);
-          return (
-            <div key={point.label} className="chart-row">
-              <div className="chart-label">{point.label}</div>
-              <div className="chart-bar-track">
-                <div className="chart-bar-fill" style={{ width: `${width}%` }} />
-              </div>
-              <div className="chart-value">{label}</div>
-            </div>
-          );
-        }) : <div className="empty-state compact">No visualization data yet.</div>}
-      </div>
+      {title ? <div className="eyebrow">{title}</div> : null}
+      <ScoreChart points={points} formatter={format} />
     </div>
   );
 }

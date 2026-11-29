@@ -1,41 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { parsePdbChains } from "./pdb";
 import { StatusBadge } from "./components";
 
-const PHASES = [
-  { id: "refinement", label: "Refinement", tool: "gnn_refine", test: /refine|gnn/i },
-  { id: "docking", label: "Docking", tool: "gramm", test: /dock|gramm/i },
-  { id: "optimization", label: "Interaction", tool: "protein_ea", test: /optimi|protein_ea|interaction/i },
-];
-
-export function classifyPhase(stageName) {
-  const value = stageName || "";
-  return PHASES.find((phase) => phase.test.test(value))?.id || "";
-}
-
-export function phaseCounts(pipelines) {
-  const counts = { refinement: 0, docking: 0, optimization: 0, unassigned: 0 };
-  for (const row of pipelines || []) {
-    const phase = classifyPhase(row.current_stage);
-    if (phase) counts[phase] += 1;
-    else counts.unassigned += 1;
+export function countBy(rows, pick) {
+  const counts = new Map();
+  for (const row of rows || []) {
+    const key = String(pick(row) || "").trim();
+    if (!key) continue;
+    counts.set(key, (counts.get(key) || 0) + 1);
   }
-  return counts;
+  return [...counts.entries()].map(([label, value]) => ({ label, value }));
 }
 
-export function PhaseRail({ counts }) {
+export function ScoreChart({ points, formatter }) {
+  const rows = (points || []).filter((point) => Number.isFinite(point.value));
+  const [tick, setTick] = useState("#52525b");
+  useEffect(() => {
+    const read = () => {
+      const value = getComputedStyle(document.documentElement).getPropertyValue("--text-secondary").trim();
+      if (value) setTick(value);
+    };
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  if (!rows.length) return <div className="empty-state compact">No chart data yet.</div>;
   return (
-    <section className="phase-rail" aria-label="Pipelines by phase">
-      {PHASES.map((phase, index) => (
-        <div className="phase-rail-item" key={phase.id}>
-          <div className="phase-rail-index">0{index + 1}</div>
-          <div className="phase-rail-count">{counts?.[phase.id] ?? 0}</div>
-          <div className="phase-rail-label">{phase.label}</div>
-          <div className="phase-rail-tool">{phase.tool}</div>
-          {index < PHASES.length - 1 ? <span className="phase-rail-join" aria-hidden="true" /> : null}
-        </div>
-      ))}
-    </section>
+    <div className="chart-frame" role="img" aria-label="Bar chart">
+      <ResponsiveContainer width="100%" height={Math.max(160, rows.length * 36)}>
+        <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
+          <XAxis type="number" hide />
+          <YAxis type="category" dataKey="label" width={128} tick={{ fontSize: 12, fill: tick }} />
+          <Tooltip
+            formatter={(value) => (formatter ? formatter(value) : value)}
+            cursor={{ fill: "rgba(16, 40, 58, 0.06)" }}
+            contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }}
+          />
+          <Bar dataKey="value" fill="#1f5f66" radius={[0, 3, 3, 0]} barSize={12} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
   );
 }
 
@@ -45,19 +51,18 @@ export function StageTrack({ stages, activeId, onSelect }) {
   return (
     <ol className="stage-track">
       {ordered.map((stage, index) => {
-        const phase = classifyPhase(stage.stage_name) || "other";
         const active = stage.id === activeId;
+        const order = Number.isFinite(stage.stage_order_index) ? stage.stage_order_index + 1 : index + 1;
         return (
-          <li key={stage.id} className={`stage-track-item phase-${phase} ${active ? "is-active" : ""}`}>
+          <li key={stage.id} className={`stage-track-item ${active ? "is-active" : ""}`}>
             <button type="button" className="stage-track-button" onClick={() => onSelect?.(stage.id)}>
-              <span className="stage-track-index">0{index + 1}</span>
+              <span className="stage-track-index">{order}</span>
               <span className="stage-track-copy">
                 <span className="stage-track-name">{stage.stage_name?.replaceAll("_", " ")}</span>
                 <span className="stage-track-tool">{stage.tool}</span>
               </span>
               <StatusBadge status={stage.status} />
             </button>
-            {index < ordered.length - 1 ? <span className="stage-track-join" aria-hidden="true" /> : null}
           </li>
         );
       })}

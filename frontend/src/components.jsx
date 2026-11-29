@@ -221,7 +221,7 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
           <LogoMark />
           <span className="brand-text">
             <span className="brand-name">Protein Redesign</span>
-            <span className="brand-subtitle">Three-phase bench</span>
+            <span className="brand-subtitle">Multi-stage workspace</span>
           </span>
         </div>
         <nav id="app-navigation" className="nav" aria-label="Primary">
