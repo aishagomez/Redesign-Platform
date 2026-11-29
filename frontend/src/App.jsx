@@ -4,7 +4,6 @@ import { Navigate, Route, Routes, useNavigate, useParams } from "react-router-do
 import {
   addGroupMember,
   approvePipeline,
-  cleanErrorMessage,
   createGroup,
   createPipeline,
   createProject,
@@ -56,6 +55,7 @@ import {
   PipelineCard,
   LogoMark,
   Skeleton,
+  ReadableFailure,
   StageNode,
   StatusBadge,
   ThemeToggle,
@@ -434,7 +434,7 @@ function DashboardPage({ user }) {
                     <StatusBadge status="failed" />
                   </div>
                   <div className="table-secondary">Pipeline #{failure.pipeline_id} - {failure.tool}</div>
-                  <div className="failure-message">{cleanErrorMessage(failure.error_message || "No error message stored.")}</div>
+                  <ReadableFailure message={failure.error_message} />
                 </div>
               ))}
               {!data?.recent_failures?.length ? <div className="empty-state">{user?.role === "admin" ? "No recent failures." : "Recent failures are available in admin observability."}</div> : null}

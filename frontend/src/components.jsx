@@ -16,7 +16,7 @@ import {
   Files,
   ChartColumn,
 } from "lucide-react";
-import { cleanErrorMessage } from "./api";
+import { friendlyErrorMessage } from "./errors";
 import { applyTheme, getStoredTheme, persistTheme, systemTheme } from "./theme";
 
 const NAV_ICONS = {
@@ -267,13 +267,12 @@ function NavIcon({ name }) {
   return <Icon className="nav-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
 }
 
-export function Panel({ title, description, actions, children }) {
+export function Panel({ title, actions, children }) {
   return (
     <section className="panel">
       <div className="panel-header">
         <div>
           <h2>{title}</h2>
-          {description && <p>{description}</p>}
         </div>
         {actions}
       </div>
@@ -376,6 +375,25 @@ export function ToolsPanel({ tools }) {
   );
 }
 
+export function ReadableFailure({ message }) {
+  const detailsRef = useRef(null);
+
+  function viewLog() {
+    if (detailsRef.current) detailsRef.current.open = true;
+  }
+
+  return (
+    <div className="readable-failure">
+      <div className="failure-message">{friendlyErrorMessage(message)}</div>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={viewLog}>View log</button>
+      <details className="error-details" ref={detailsRef}>
+        <summary>Details</summary>
+        <pre className="error-raw">{message || "No raw error was stored."}</pre>
+      </details>
+    </div>
+  );
+}
+
 export function StageNode({ stage }) {
   return (
     <div className={`stage-node stage-${(stage.status || "pending").toLowerCase()}`}>
@@ -391,7 +409,7 @@ export function StageNode({ stage }) {
         <div>Retry count: {stage.retry_count}</div>
         <div>Task id: {stage.celery_task_id || "n/a"}</div>
       </div>
-      {stage.error_message && <div className="error-box">{cleanErrorMessage(stage.error_message)}</div>}
+      {stage.error_message ? <ReadableFailure message={stage.error_message} /> : null}
     </div>
   );
 }
