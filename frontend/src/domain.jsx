@@ -2,30 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { parsePdbChains } from "./pdb";
 import { StatusBadge } from "./components";
 
-export function stageMix(pipelines) {
-  const counts = new Map();
-  for (const row of pipelines || []) {
-    const name = String(row.current_stage || "").trim();
-    if (!name) continue;
-    counts.set(name, (counts.get(name) || 0) + 1);
-  }
-  return [...counts.entries()].map(([name, count]) => ({ name, count }));
-}
-
-export function PhaseRail({ items }) {
-  if (!items?.length) return null;
-  return (
-    <section className="phase-rail" aria-label="Pipelines by current stage">
-      {items.map((item) => (
-        <div className="phase-rail-item" key={item.name}>
-          <div className="phase-rail-count">{item.count}</div>
-          <div className="phase-rail-label">{item.name.replaceAll("_", " ")}</div>
-        </div>
-      ))}
-    </section>
-  );
-}
-
 export function StageTrack({ stages, activeId, onSelect }) {
   const ordered = [...(stages || [])].sort((a, b) => a.stage_order_index - b.stage_order_index);
   if (!ordered.length) return null;

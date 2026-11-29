@@ -61,7 +61,7 @@ import {
   ThemeToggle,
   ToolsPanel,
 } from "./components";
-import { PhaseRail, StageTrack, StructurePanel, stageMix } from "./domain";
+import { StageTrack, StructurePanel } from "./domain";
 import { isPdbName } from "./pdb";
 
 function usePolling(loader, deps, intervalMs = 6000) {
@@ -406,7 +406,6 @@ function DashboardPage({ user }) {
       user={user}
     >
       {error ? <div className="error-box">{error}</div> : null}
-      <PhaseRail items={stageMix(data?.pipelines)} />
       <div className="metrics-grid">
         <MetricCard label="Active pipelines" value={data?.kpis?.pipelines_active ?? "--"} />
         <MetricCard label="Running executions" value={data?.kpis?.executions_in_progress ?? "--"} />
