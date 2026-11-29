@@ -163,14 +163,19 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
   const items = NAV_ITEMS.filter((item) => !item.admin || user?.role === "admin");
 
   return (
-    <div className={`app-shell ${navOpen ? "nav-open" : ""}`}>
+    <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <div
-        className={`nav-backdrop ${navOpen ? "is-open" : ""}`}
-        hidden={!navOpen}
-        onClick={() => setNavOpen(false)}
-      />
-      <aside className={`side-nav ${navOpen ? "is-open" : ""}`} aria-label="Sidebar">
+      <header className={`top-nav ${navOpen ? "is-open" : ""}`}>
+        <button
+          type="button"
+          className="nav-toggle"
+          aria-label={navOpen ? "Close menu" : "Open menu"}
+          aria-expanded={navOpen}
+          aria-controls="app-navigation"
+          onClick={() => setNavOpen((open) => !open)}
+        >
+          <MenuIcon />
+        </button>
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
             <HexIcon />
@@ -194,36 +199,26 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
             </NavLink>
           ))}
         </nav>
-      </aside>
-
-      <div className="shell-body">
-        <header className="top-bar">
-          <div className="top-bar-leading">
-            <button
-              type="button"
-              className="nav-toggle"
-              aria-label={navOpen ? "Close menu" : "Open menu"}
-              aria-expanded={navOpen}
-              aria-controls="app-navigation"
-              onClick={() => setNavOpen((open) => !open)}
-            >
-              <MenuIcon />
-            </button>
-            <div className="page-heading">
-              <h1>{title}</h1>
-              {subtitle ? <p>{subtitle}</p> : null}
-            </div>
+        <div className="top-nav-tools">
+          <ThemeToggle />
+          <ProfileMenu user={user} onLogout={onLogout} onSettings={onSettings} />
+        </div>
+      </header>
+      <div
+        className={`nav-backdrop ${navOpen ? "is-open" : ""}`}
+        hidden={!navOpen}
+        onClick={() => setNavOpen(false)}
+      />
+      <main className="main-panel" id="main-content" tabIndex={-1}>
+        <div className="page-heading">
+          <div>
+            <h1>{title}</h1>
+            {subtitle ? <p>{subtitle}</p> : null}
           </div>
-          <div className="top-bar-trailing">
-            {actions ? <div className="page-actions">{actions}</div> : null}
-            <ThemeToggle />
-            <ProfileMenu user={user} onLogout={onLogout} onSettings={onSettings} />
-          </div>
-        </header>
-        <main className="main-panel" id="main-content" tabIndex={-1}>
-          {children}
-        </main>
-      </div>
+          {actions ? <div className="page-actions">{actions}</div> : null}
+        </div>
+        {children}
+      </main>
     </div>
   );
 }
