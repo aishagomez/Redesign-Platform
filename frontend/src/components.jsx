@@ -1,12 +1,61 @@
 import { NavLink } from "react-router-dom";
 import { useState, useRef, useEffect } from "react";
-import { cleanErrorMessage } from "./api";
+import {
+  Activity,
+  BookOpen,
+  FolderKanban,
+  Info,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  Settings,
+  Sun,
+  Wrench,
+  X,
+  Files,
+  ChartColumn,
+} from "lucide-react";
+import { friendlyErrorMessage } from "./errors";
+import { applyTheme, getStoredTheme, persistTheme, systemTheme } from "./theme";
+
+const NAV_ICONS = {
+  grid: LayoutDashboard,
+  folder: FolderKanban,
+  files: Files,
+  chart: ChartColumn,
+  book: BookOpen,
+  wrench: Wrench,
+  pulse: Activity,
+  info: Info,
+};
+
+export function LogoMark() {
+  return (
+    <svg className="logo-mark" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="#10283a" />
+      <path d="M7 21.5c2.2-5.2 4.2-5.2 6.4 0s4.2 5.2 6.4 0 4.2-5.2 6.4 0" fill="none" stroke="#d7b56a" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M7 16.5c2.2-5.2 4.2-5.2 6.4 0s4.2 5.2 6.4 0 4.2-5.2 6.4 0" fill="none" stroke="#8fd0cb" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 export function StatusBadge({ status }) {
-  return <span className={`status-badge status-${(status || "unknown").toLowerCase()}`}>
+  const raw = status || "unknown";
+  const label = String(raw).replaceAll("_", " ");
+  return <span className={`status-badge status-${raw.toLowerCase()}`}>
     <span className="bdot"></span>
-    {status || "unknown"}
+    {label}
   </span>;
+}
+
+export function Skeleton({ label = "Loading", rows = 4 }) {
+  return (
+    <div className="skeleton" role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }, (_, index) => <div className="skeleton-row" key={index} />)}
+    </div>
+  );
 }
 
 export function MetricCard({ label, value, delta, deltaType = "flat" }) {
@@ -16,6 +65,43 @@ export function MetricCard({ label, value, delta, deltaType = "flat" }) {
       <div className="metric-value">{value}</div>
       {delta && <div className={`metric-delta ${deltaType}`}>{delta}</div>}
     </div>
+  );
+}
+
+export function ThemeToggle() {
+  const [theme, setTheme] = useState(() => document.documentElement.getAttribute("data-theme") || "light");
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    function syncSystemTheme() {
+      if (getStoredTheme()) return;
+      const next = systemTheme();
+      applyTheme(next);
+      setTheme(next);
+    }
+    media.addEventListener("change", syncSystemTheme);
+    return () => media.removeEventListener("change", syncSystemTheme);
+  }, []);
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    persistTheme(next);
+    setTheme(next);
+  }
+
+  const isDark = theme === "dark";
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={toggleTheme}
+      aria-pressed={isDark}
+      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      title={isDark ? "Light mode" : "Dark mode"}
+    >
+      {isDark ? <Sun size={15} strokeWidth={1.75} /> : <Moon size={15} strokeWidth={1.75} />}
+      <span>{isDark ? "Light" : "Dark"}</span>
+    </button>
   );
 }
 
@@ -39,7 +125,13 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
 
   return (
     <div className={`profile-menu ${isOpen ? "is-open" : ""}`} ref={menuRef}>
-      <button className="profile-trigger" onClick={() => setIsOpen(!isOpen)}>
+      <button
+        type="button"
+        className="profile-trigger"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
         <div className="profile-trigger-avatar">
           {user?.avatar_url ? (
             <img src={user.avatar_url} alt="Avatar" />
@@ -51,7 +143,7 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
         <span className="profile-trigger-caret"></span>
       </button>
 
-      <div className="profile-dropdown">
+      <div className="profile-dropdown" role="menu">
         <div className="profile-dropdown-header">
           <div className="profile-trigger-avatar">
             {user?.avatar_url ? (
@@ -69,23 +161,16 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
         <div className="profile-dropdown-divider"></div>
 
         {user?.role !== "guest" ? (
-          <button className="profile-dropdown-item" onClick={() => { setIsOpen(false); onSettings?.(); }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-              <circle cx="12" cy="12" r="3"/>
-              <path d="M19 12a7 7 0 00-.2-1.6l2-1.5-2-3.4-2.3.9a7 7 0 00-2.7-1.6L13.4 2h-2.8l-.4 2.8a7 7 0 00-2.7 1.6l-2.3-.9-2 3.4 2 1.5A7 7 0 005 12"/>
-            </svg>
+          <button type="button" className="profile-dropdown-item" onClick={() => { setIsOpen(false); onSettings?.(); }}>
+            <Settings size={16} strokeWidth={1.75} />
             Settings
           </button>
         ) : null}
 
         <div className="profile-dropdown-divider"></div>
 
-        <button className="profile-dropdown-item is-danger" onClick={() => { setIsOpen(false); onLogout?.(); }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
-            <path d="M16 17l5-5-5-5"/>
-            <path d="M21 12H9"/>
-          </svg>
+        <button type="button" className="profile-dropdown-item is-danger" onClick={() => { setIsOpen(false); onLogout?.(); }}>
+          <LogOut size={16} strokeWidth={1.75} />
           Sign out
         </button>
       </div>
@@ -93,53 +178,101 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
   );
 }
 
+const NAV_ITEMS = [
+  { to: "/", label: "Dashboard", end: true, icon: "grid" },
+  { to: "/projects", label: "Projects", icon: "folder" },
+  { to: "/files", label: "My Files", icon: "files" },
+  { to: "/reports", label: "Reports", icon: "chart" },
+  { to: "/documentation", label: "Docs", icon: "book" },
+  { to: "/tools", label: "Tools", icon: "wrench" },
+  { to: "/monitoring", label: "Monitoring", icon: "pulse", admin: true },
+  { to: "/about", label: "About", icon: "info" },
+];
+
 export function AppShell({ title, subtitle, actions, children, user, onLogout, onSettings }) {
+  const [navOpen, setNavOpen] = useState(false);
+
+  useEffect(() => {
+    if (!navOpen) return undefined;
+    function onKeyDown(event) {
+      if (event.key === "Escape") setNavOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [navOpen]);
+
+  const items = NAV_ITEMS.filter((item) => !item.admin || user?.role === "admin");
+
   return (
     <div className="app-shell">
-      <nav className="top-nav">
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <header className={`top-nav ${navOpen ? "is-open" : ""}`}>
+        <button
+          type="button"
+          className="nav-toggle"
+          aria-label={navOpen ? "Close menu" : "Open menu"}
+          aria-expanded={navOpen}
+          aria-controls="app-navigation"
+          onClick={() => setNavOpen((open) => !open)}
+        >
+          {navOpen ? <X size={16} strokeWidth={1.75} /> : <Menu size={16} strokeWidth={1.75} />}
+        </button>
         <div className="brand">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z"/>
-          </svg>
-          Protein Redesign
-          <span className="brand-subtitle">Pipeline Console</span>
+          <LogoMark />
+          <span className="brand-text">
+            <span className="brand-name">Protein Redesign</span>
+            <span className="brand-subtitle">Multi-stage workspace</span>
+          </span>
         </div>
-
-        <div className="nav">
-          <NavLink to="/" end className="nav-link">Dashboard</NavLink>
-          <NavLink to="/projects" className="nav-link">Projects</NavLink>
-          <NavLink to="/files" className="nav-link">My Files</NavLink>
-          <NavLink to="/reports" className="nav-link">Reports</NavLink>
-          <NavLink to="/documentation" className="nav-link">Docs</NavLink>
-          <NavLink to="/tools" className="nav-link">Tools</NavLink>
-          {user?.role === "admin" && <NavLink to="/monitoring" className="nav-link">Monitoring</NavLink>}
-          <NavLink to="/about" className="nav-link">About</NavLink>
+        <nav id="app-navigation" className="nav" aria-label="Primary">
+          {items.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className="nav-link"
+              onClick={() => setNavOpen(false)}
+            >
+              <NavIcon name={item.icon} />
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="top-nav-tools">
+          <ThemeToggle />
+          <ProfileMenu user={user} onLogout={onLogout} onSettings={onSettings} />
         </div>
-
-        <ProfileMenu user={user} onLogout={onLogout} onSettings={onSettings} />
-      </nav>
-
-      <main className="main-panel">
-        <header className="page-header">
+      </header>
+      <div
+        className={`nav-backdrop ${navOpen ? "is-open" : ""}`}
+        hidden={!navOpen}
+        onClick={() => setNavOpen(false)}
+      />
+      <main className="main-panel" id="main-content" tabIndex={-1}>
+        <div className="page-heading">
           <div>
             <h1>{title}</h1>
-            {subtitle && <p>{subtitle}</p>}
+            {subtitle ? <p>{subtitle}</p> : null}
           </div>
-          {actions && <div className="page-actions">{actions}</div>}
-        </header>
+          {actions ? <div className="page-actions">{actions}</div> : null}
+        </div>
         {children}
       </main>
     </div>
   );
 }
 
-export function Panel({ title, description, actions, children }) {
+function NavIcon({ name }) {
+  const Icon = NAV_ICONS[name] || Info;
+  return <Icon className="nav-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
+}
+
+export function Panel({ title, actions, children }) {
   return (
     <section className="panel">
       <div className="panel-header">
         <div>
           <h2>{title}</h2>
-          {description && <p>{description}</p>}
         </div>
         {actions}
       </div>
@@ -191,7 +324,7 @@ export function ExecutionTable({ rows, onOpen }) {
               </td>
               <td><StatusBadge status={row.status} /></td>
               <td>{row.current_stage || "n/a"}</td>
-              <td>{row.progress.completed}/{row.progress.total}</td>
+              <td className="num">{row.progress.completed}/{row.progress.total}</td>
               <td>{row.started_at ? new Date(row.started_at).toLocaleString() : "n/a"}</td>
               <td>
                 <button className="link-button" onClick={() => onOpen(row)}>Open</button>
@@ -242,6 +375,25 @@ export function ToolsPanel({ tools }) {
   );
 }
 
+export function ReadableFailure({ message }) {
+  const detailsRef = useRef(null);
+
+  function viewLog() {
+    if (detailsRef.current) detailsRef.current.open = true;
+  }
+
+  return (
+    <div className="readable-failure">
+      <div className="failure-message">{friendlyErrorMessage(message)}</div>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={viewLog}>View log</button>
+      <details className="error-details" ref={detailsRef}>
+        <summary>Details</summary>
+        <pre className="error-raw">{message || "No raw error was stored."}</pre>
+      </details>
+    </div>
+  );
+}
+
 export function StageNode({ stage }) {
   return (
     <div className={`stage-node stage-${(stage.status || "pending").toLowerCase()}`}>
@@ -257,7 +409,7 @@ export function StageNode({ stage }) {
         <div>Retry count: {stage.retry_count}</div>
         <div>Task id: {stage.celery_task_id || "n/a"}</div>
       </div>
-      {stage.error_message && <div className="error-box">{cleanErrorMessage(stage.error_message)}</div>}
+      {stage.error_message ? <ReadableFailure message={stage.error_message} /> : null}
     </div>
   );
 }

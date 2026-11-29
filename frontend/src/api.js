@@ -357,6 +357,13 @@ export async function downloadStageArtifact(stageExecutionId, artifactPath) {
   triggerDownload(blob, artifactPath.split(/[\\/]/).pop() || "artifact");
 }
 
+export async function readStageArtifact(stageExecutionId, artifactPath) {
+  const blob = await binaryRequest(
+    `/executions/stages/${stageExecutionId}/artifacts/download?path=${encodeURIComponent(artifactPath)}`,
+  );
+  return blob.text();
+}
+
 export function runPipeline(projectId, pipelineId, payload) {
   return request(`/projects/${projectId}/pipelines/${pipelineId}/run`, {
     method: "POST",

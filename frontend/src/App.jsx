@@ -4,7 +4,6 @@ import { Navigate, Route, Routes, useNavigate, useParams } from "react-router-do
 import {
   addGroupMember,
   approvePipeline,
-  cleanErrorMessage,
   createGroup,
   createPipeline,
   createProject,
@@ -38,6 +37,7 @@ import {
   login,
   register,
   removeGroupMember,
+  readStageArtifact,
   retryStage,
   runPipeline,
   updateGroupMember,
@@ -53,10 +53,16 @@ import {
   Panel,
   ParameterFormGenerator,
   PipelineCard,
+  LogoMark,
+  Skeleton,
+  ReadableFailure,
   StageNode,
   StatusBadge,
+  ThemeToggle,
   ToolsPanel,
 } from "./components";
+import { StageTrack, StructurePanel } from "./domain";
+import { isPdbName } from "./pdb";
 
 function usePolling(loader, deps, intervalMs = 6000) {
   const [data, setData] = useState(null);
@@ -128,17 +134,32 @@ function ProtectedLayout({ children, title, subtitle, actions, user }) {
   );
 }
 
-function AuthShell({ eyebrow, title, description, icon, children }) {
+function AuthShell({ eyebrow, title, description, wide = false, children }) {
   return (
-    <div className="login-page">
-      <div className="login-panel register-panel">
-        <div className="login-header">
-          <div className="login-icon">{icon}</div>
-          <div className="eyebrow">{eyebrow}</div>
+    <div className={`login-page ${wide ? "is-wide" : ""}`}>
+      <aside className="login-hero">
+        <div className="login-hero-brand">
+          <LogoMark />
+          <div>
+            <strong>Protein Redesign</strong>
+            <span>Multi-stage workspace</span>
+          </div>
         </div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-        {children}
+        <div className="login-hero-story">
+          <h2>Structures, stages, and scores.</h2>
+          <p>A workspace for multi-stage protein redesign. Compose a run from the tools you have, follow every stage, and inspect the structures and metrics it produces.</p>
+        </div>
+        <div className="login-hero-footer">
+          <ThemeToggle />
+        </div>
+      </aside>
+      <div className="login-stage">
+        <div className={`login-panel ${wide ? "register-panel" : ""}`}>
+          {eyebrow ? <div className="eyebrow">{eyebrow}</div> : null}
+          <h1>{title}</h1>
+          {description ? <p className="login-description">{description}</p> : null}
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -184,13 +205,7 @@ function LoginPage({ onAuthenticated }) {
 
   return (
     <AuthShell
-      eyebrow="Protein Redesign Platform"
-      title="Protein Redesign Platform"
-      icon={(
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-          <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" />
-        </svg>
-      )}
+      title="Sign in"
     >
       <form className="form-stack" onSubmit={handleSubmit}>
         <label className="field">
@@ -291,7 +306,7 @@ function RegisterPage() {
       eyebrow="New user"
       title="Create your operator account"
       description="Register a user to access projects, launch staged executions, and monitor the complete lifecycle."
-      icon="RX"
+      wide
     >
       <form className="form-stack" onSubmit={handleSubmit}>
         <div className="auth-grid">
@@ -399,7 +414,7 @@ function DashboardPage({ user }) {
       </div>
       <div className="dashboard-grid">
         <Panel title="Pipeline executions" description="Pipelines ordered by recent activity">
-          {loading && !data ? <div className="empty-state">Loading dashboard...</div> : null}
+          {loading && !data ? <Skeleton label="Loading dashboard" /> : null}
           {data?.pipelines?.length ? (
             <ExecutionTable
               rows={data.pipelines}
@@ -419,7 +434,7 @@ function DashboardPage({ user }) {
                     <StatusBadge status="failed" />
                   </div>
                   <div className="table-secondary">Pipeline #{failure.pipeline_id} - {failure.tool}</div>
-                  <div className="failure-message">{cleanErrorMessage(failure.error_message || "No error message stored.")}</div>
+                  <ReadableFailure message={failure.error_message} />
                 </div>
               ))}
               {!data?.recent_failures?.length ? <div className="empty-state">{user?.role === "admin" ? "No recent failures." : "Recent failures are available in admin observability."}</div> : null}
@@ -637,7 +652,7 @@ function ProfilePage({ user }) {
     >
       {error ? <div className="error-box">{error}</div> : null}
       {success ? <div className="success-box">{success}</div> : null}
-      {loading && !profile ? <div className="empty-state">Loading profile information...</div> : null}
+      {loading && !profile ? <Skeleton label="Loading profile information" /> : null}
 
       <div className="dashboard-grid">
         <Panel title="Profile settings" description="Update your display name and avatar">
@@ -911,7 +926,7 @@ function ProjectsPage({ user }) {
           </form>
         </Panel>
         <Panel title="Project inventory" description="Projects, pipelines and overall state">
-          {loading && !data ? <div className="empty-state">Loading projects...</div> : null}
+          {loading && !data ? <Skeleton label="Loading projects" /> : null}
           <div className="project-list">
             {(data?.projects || []).map((project) => {
               const pipelineBundle = data?.pipelinesByProject?.find((item) => item.projectId === project.id);
@@ -986,6 +1001,7 @@ function PipelineDetailPage({ user }) {
   const [retryStageId, setRetryStageId] = useState("");
   const [retryParamsByStage, setRetryParamsByStage] = useState({});
   const [artifacts, setArtifacts] = useState([]);
+  const [structure, setStructure] = useState({ name: "", text: "", status: "idle" });
   const [uploadingField, setUploadingField] = useState("");
   const [approvalParamsByStage, setApprovalParamsByStage] = useState({});
   const [refreshKey, setRefreshKey] = useState(0);
@@ -1063,6 +1079,26 @@ function PipelineDetailPage({ user }) {
       cancelled = true;
     };
   }, [selectedStage?.id, (selectedStage?.output_files || []).join("|"), selectedStage?.status]);
+
+  useEffect(() => {
+    const pdb = (artifacts || []).find((artifact) => isPdbName(artifact.name) || isPdbName(artifact.path));
+    if (!pdb || !selectedStage?.id) {
+      setStructure({ name: "", text: "", status: "idle" });
+      return undefined;
+    }
+    let cancelled = false;
+    setStructure({ name: pdb.name, text: "", status: "loading" });
+    readStageArtifact(selectedStage.id, pdb.path)
+      .then((text) => {
+        if (!cancelled) setStructure({ name: pdb.name, text, status: "ready" });
+      })
+      .catch(() => {
+        if (!cancelled) setStructure({ name: pdb.name, text: "", status: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifacts, selectedStage?.id]);
 
   useEffect(() => {
     if (!selectedStage || selectedStage.status !== "waiting_for_approval") return;
@@ -1248,7 +1284,8 @@ function PipelineDetailPage({ user }) {
       user={user}
     >
       {error ? <div className="error-box">{error}</div> : null}
-      {loading && !data ? <div className="empty-state">Loading pipeline...</div> : null}
+      {loading && !data ? <Skeleton label="Loading pipeline" /> : null}
+      <StageTrack stages={data?.stages} activeId={selectedStage?.id} onSelect={setSelectedStageId} />
       <div className="pipeline-detail-grid">
         <div className="stacked-panels">
           <Panel title="Pipeline state" description="Current orchestration status">
@@ -1387,6 +1424,14 @@ function PipelineDetailPage({ user }) {
                 <div className="detail-block">
                   <div className="eyebrow">Tool</div>
                   <div>{selectedStage.tool}</div>
+                </div>
+
+                <div className="detail-block">
+                  <div className="eyebrow">Structure</div>
+                  {structure.status === "loading" ? <Skeleton label="Loading structure" rows={3} /> : null}
+                  {structure.status === "error" ? <div className="empty-state compact">The PDB could not be read.</div> : null}
+                  {structure.status === "ready" ? <StructurePanel pdbText={structure.text} fileName={structure.name} /> : null}
+                  {structure.status === "idle" ? <div className="empty-state compact">No PDB artifact on the selected stage yet.</div> : null}
                 </div>
 
                 <div className="detail-block">
@@ -1572,7 +1617,7 @@ function MyFilesPage({ user }) {
 
         <div className="dashboard-grid">
           <Panel title="Available outputs" description="Completed stage artifacts ready to download">
-            {loading && !data ? <div className="empty-state">Loading outputs...</div> : null}
+            {loading && !data ? <Skeleton label="Loading outputs" /> : null}
             <div className="output-groups">
               {(data?.outputs || []).map((entry) => {
                 const isExpanded = expandedOutputStages[entry.stage_execution_id] ?? false;
@@ -1617,7 +1662,7 @@ function MyFilesPage({ user }) {
           </Panel>
 
           <Panel title="Uploaded inputs" description="Files available to pipelines in this project">
-            {loading && !data ? <div className="empty-state">Loading files...</div> : null}
+            {loading && !data ? <Skeleton label="Loading files" /> : null}
             <div className="pipeline-list">
               {(data?.files || []).map((file) => (
                 <button
@@ -1653,7 +1698,7 @@ function DocumentationPage({ user }) {
       {error ? <div className="error-box">{error}</div> : null}
       <div className="stacked-panels">
         <Panel title="Available documents" description="Core references served directly from the docs module">
-          {loading && !data ? <div className="empty-state">Loading documentation...</div> : null}
+          {loading && !data ? <Skeleton label="Loading documentation" /> : null}
           <div className="pipeline-list">
             {(data || []).map((entry) => (
               <a
@@ -1785,7 +1830,7 @@ function ReportsPage({ user }) {
               </div>
             }
           >
-            {loading && !data ? <div className="empty-state">Loading reports...</div> : null}
+            {loading && !data ? <Skeleton label="Loading reports" /> : null}
             {data?.projectOverview ? (
               <div className="summary-list">
                 <div>Project: {data.projectOverview.project_name}</div>
@@ -1959,7 +2004,7 @@ function ToolsPage({ user }) {
       user={user}
     >
       {error ? <div className="error-box">{error}</div> : null}
-      {loading && !data ? <div className="empty-state">Loading tools...</div> : null}
+      {loading && !data ? <Skeleton label="Loading tools" /> : null}
       <div className="tool-grid">
         {(data?.tools || []).map((tool) => (
           <Panel
@@ -2009,7 +2054,7 @@ function MonitoringPage({ user }) {
       user={user}
     >
       {error ? <div className="error-box">{error}</div> : null}
-      {loading && !data ? <div className="empty-state">Loading monitoring...</div> : null}
+      {loading && !data ? <Skeleton label="Loading monitoring" /> : null}
       <div className="stacked-panels">
         <Panel title="Available stage tools" description="Imported tools that can be used in execution stages">
           <ToolsPanel tools={data?.tools || []} />
@@ -2087,7 +2132,7 @@ export function App() {
   }, [ready, user, navigate]);
 
   if (!ready) {
-    return <div className="login-page"><div className="empty-state">Booting console...</div></div>;
+    return <div className="login-page"><div className="login-stage"><Skeleton label="Booting console" rows={3} /></div></div>;
   }
 
   if (!user) {
