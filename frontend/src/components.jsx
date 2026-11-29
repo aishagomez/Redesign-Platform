@@ -1,13 +1,61 @@
 import { NavLink } from "react-router-dom";
 import { useState, useRef, useEffect } from "react";
+import {
+  Activity,
+  BookOpen,
+  FolderKanban,
+  Info,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  Settings,
+  Sun,
+  Wrench,
+  X,
+  Files,
+  ChartColumn,
+} from "lucide-react";
 import { cleanErrorMessage } from "./api";
 import { applyTheme, getStoredTheme, persistTheme, systemTheme } from "./theme";
 
+const NAV_ICONS = {
+  grid: LayoutDashboard,
+  folder: FolderKanban,
+  files: Files,
+  chart: ChartColumn,
+  book: BookOpen,
+  wrench: Wrench,
+  pulse: Activity,
+  info: Info,
+};
+
+export function LogoMark() {
+  return (
+    <svg className="logo-mark" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="#163047" />
+      <path d="M16 8.2 22.6 12v8L16 23.8 9.4 20v-8L16 8.2z" fill="none" stroke="#8fd0cb" strokeWidth="1.4" />
+      <circle cx="16" cy="16" r="1.6" fill="#8fd0cb" />
+    </svg>
+  );
+}
+
 export function StatusBadge({ status }) {
-  return <span className={`status-badge status-${(status || "unknown").toLowerCase()}`}>
+  const raw = status || "unknown";
+  const label = String(raw).replaceAll("_", " ");
+  return <span className={`status-badge status-${raw.toLowerCase()}`}>
     <span className="bdot"></span>
-    {status || "unknown"}
+    {label}
   </span>;
+}
+
+export function Skeleton({ label = "Loading", rows = 4 }) {
+  return (
+    <div className="skeleton" role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }, (_, index) => <div className="skeleton-row" key={index} />)}
+    </div>
+  );
 }
 
 export function MetricCard({ label, value, delta, deltaType = "flat" }) {
@@ -51,7 +99,7 @@ export function ThemeToggle() {
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
       title={isDark ? "Light mode" : "Dark mode"}
     >
-      {isDark ? <SunIcon /> : <MoonIcon />}
+      {isDark ? <Sun size={15} strokeWidth={1.75} /> : <Moon size={15} strokeWidth={1.75} />}
       <span>{isDark ? "Light" : "Dark"}</span>
     </button>
   );
@@ -113,23 +161,16 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
         <div className="profile-dropdown-divider"></div>
 
         {user?.role !== "guest" ? (
-          <button className="profile-dropdown-item" onClick={() => { setIsOpen(false); onSettings?.(); }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-              <circle cx="12" cy="12" r="3"/>
-              <path d="M19 12a7 7 0 00-.2-1.6l2-1.5-2-3.4-2.3.9a7 7 0 00-2.7-1.6L13.4 2h-2.8l-.4 2.8a7 7 0 00-2.7 1.6l-2.3-.9-2 3.4 2 1.5A7 7 0 005 12"/>
-            </svg>
+          <button type="button" className="profile-dropdown-item" onClick={() => { setIsOpen(false); onSettings?.(); }}>
+            <Settings size={16} strokeWidth={1.75} />
             Settings
           </button>
         ) : null}
 
         <div className="profile-dropdown-divider"></div>
 
-        <button className="profile-dropdown-item is-danger" onClick={() => { setIsOpen(false); onLogout?.(); }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
-            <path d="M16 17l5-5-5-5"/>
-            <path d="M21 12H9"/>
-          </svg>
+        <button type="button" className="profile-dropdown-item is-danger" onClick={() => { setIsOpen(false); onLogout?.(); }}>
+          <LogOut size={16} strokeWidth={1.75} />
           Sign out
         </button>
       </div>
@@ -174,12 +215,10 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
           aria-controls="app-navigation"
           onClick={() => setNavOpen((open) => !open)}
         >
-          <MenuIcon />
+          {navOpen ? <X size={16} strokeWidth={1.75} /> : <Menu size={16} strokeWidth={1.75} />}
         </button>
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <HexIcon />
-          </span>
+          <LogoMark />
           <span className="brand-text">
             <span className="brand-name">Protein Redesign</span>
             <span className="brand-subtitle">Pipeline Console</span>
@@ -223,55 +262,9 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
   );
 }
 
-function HexIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-      <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" />
-    </svg>
-  );
-}
-
-function MenuIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M4 7h16M4 12h16M4 17h16" />
-    </svg>
-  );
-}
-
-function SunIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
-    </svg>
-  );
-}
-
-function MoonIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M20 14.5A8 8 0 1110 4a6.5 6.5 0 0010 10.5z" />
-    </svg>
-  );
-}
-
 function NavIcon({ name }) {
-  const paths = {
-    grid: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" /></>,
-    folder: <path d="M4 7.5A1.5 1.5 0 015.5 6H10l1.5 2H18.5A1.5 1.5 0 0120 9.5v8A1.5 1.5 0 0118.5 19h-13A1.5 1.5 0 014 17.5v-10z" />,
-    files: <><path d="M8 4h7l4 4v12H8z" /><path d="M15 4v4h4" /><path d="M5 8h2M5 12h2M5 16h2" /></>,
-    chart: <path d="M5 19V10M10 19V5M15 19v-6M20 19V8" />,
-    book: <path d="M5 5.5A2.5 2.5 0 017.5 3H20v16H7.5A2.5 2.5 0 005 21.5zM5 5.5V21" />,
-    wrench: <path d="M14.5 6.5a4 4 0 01-5.3 5.3L5 16l3 3 4.2-4.2a4 4 0 005.3-5.3L15 12l-3-3 2.5-2.5z" />,
-    pulse: <path d="M3 12h4l2-5 4 10 2-5h6" />,
-    info: <><circle cx="12" cy="12" r="8" /><path d="M12 11v5M12 8h.01" /></>,
-  };
-  return (
-    <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-      {paths[name]}
-    </svg>
-  );
+  const Icon = NAV_ICONS[name] || Info;
+  return <Icon className="nav-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
 }
 
 export function Panel({ title, description, actions, children }) {
@@ -332,7 +325,7 @@ export function ExecutionTable({ rows, onOpen }) {
               </td>
               <td><StatusBadge status={row.status} /></td>
               <td>{row.current_stage || "n/a"}</td>
-              <td>{row.progress.completed}/{row.progress.total}</td>
+              <td className="num">{row.progress.completed}/{row.progress.total}</td>
               <td>{row.started_at ? new Date(row.started_at).toLocaleString() : "n/a"}</td>
               <td>
                 <button className="link-button" onClick={() => onOpen(row)}>Open</button>
