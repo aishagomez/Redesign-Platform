@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import { useState, useRef, useEffect } from "react";
 import { cleanErrorMessage } from "./api";
+import { applyTheme, getStoredTheme, persistTheme, systemTheme } from "./theme";
 
 export function StatusBadge({ status }) {
   return <span className={`status-badge status-${(status || "unknown").toLowerCase()}`}>
@@ -16,6 +17,43 @@ export function MetricCard({ label, value, delta, deltaType = "flat" }) {
       <div className="metric-value">{value}</div>
       {delta && <div className={`metric-delta ${deltaType}`}>{delta}</div>}
     </div>
+  );
+}
+
+export function ThemeToggle() {
+  const [theme, setTheme] = useState(() => document.documentElement.getAttribute("data-theme") || "light");
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    function syncSystemTheme() {
+      if (getStoredTheme()) return;
+      const next = systemTheme();
+      applyTheme(next);
+      setTheme(next);
+    }
+    media.addEventListener("change", syncSystemTheme);
+    return () => media.removeEventListener("change", syncSystemTheme);
+  }, []);
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    persistTheme(next);
+    setTheme(next);
+  }
+
+  const isDark = theme === "dark";
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={toggleTheme}
+      aria-pressed={isDark}
+      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      title={isDark ? "Light mode" : "Dark mode"}
+    >
+      {isDark ? <SunIcon /> : <MoonIcon />}
+      <span>{isDark ? "Light" : "Dark"}</span>
+    </button>
   );
 }
 
@@ -39,7 +77,13 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
 
   return (
     <div className={`profile-menu ${isOpen ? "is-open" : ""}`} ref={menuRef}>
-      <button className="profile-trigger" onClick={() => setIsOpen(!isOpen)}>
+      <button
+        type="button"
+        className="profile-trigger"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
         <div className="profile-trigger-avatar">
           {user?.avatar_url ? (
             <img src={user.avatar_url} alt="Avatar" />
@@ -51,7 +95,7 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
         <span className="profile-trigger-caret"></span>
       </button>
 
-      <div className="profile-dropdown">
+      <div className="profile-dropdown" role="menu">
         <div className="profile-dropdown-header">
           <div className="profile-trigger-avatar">
             {user?.avatar_url ? (
@@ -93,43 +137,145 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
   );
 }
 
+const NAV_ITEMS = [
+  { to: "/", label: "Dashboard", end: true, icon: "grid" },
+  { to: "/projects", label: "Projects", icon: "folder" },
+  { to: "/files", label: "My Files", icon: "files" },
+  { to: "/reports", label: "Reports", icon: "chart" },
+  { to: "/documentation", label: "Docs", icon: "book" },
+  { to: "/tools", label: "Tools", icon: "wrench" },
+  { to: "/monitoring", label: "Monitoring", icon: "pulse", admin: true },
+  { to: "/about", label: "About", icon: "info" },
+];
+
 export function AppShell({ title, subtitle, actions, children, user, onLogout, onSettings }) {
+  const [navOpen, setNavOpen] = useState(false);
+
+  useEffect(() => {
+    if (!navOpen) return undefined;
+    function onKeyDown(event) {
+      if (event.key === "Escape") setNavOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [navOpen]);
+
+  const items = NAV_ITEMS.filter((item) => !item.admin || user?.role === "admin");
+
   return (
-    <div className="app-shell">
-      <nav className="top-nav">
+    <div className={`app-shell ${navOpen ? "nav-open" : ""}`}>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <div
+        className={`nav-backdrop ${navOpen ? "is-open" : ""}`}
+        hidden={!navOpen}
+        onClick={() => setNavOpen(false)}
+      />
+      <aside className={`side-nav ${navOpen ? "is-open" : ""}`} aria-label="Sidebar">
         <div className="brand">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z"/>
-          </svg>
-          Protein Redesign
-          <span className="brand-subtitle">Pipeline Console</span>
+          <span className="brand-mark" aria-hidden="true">
+            <HexIcon />
+          </span>
+          <span className="brand-text">
+            <span className="brand-name">Protein Redesign</span>
+            <span className="brand-subtitle">Pipeline Console</span>
+          </span>
         </div>
+        <nav id="app-navigation" className="nav" aria-label="Primary">
+          {items.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className="nav-link"
+              onClick={() => setNavOpen(false)}
+            >
+              <NavIcon name={item.icon} />
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
 
-        <div className="nav">
-          <NavLink to="/" end className="nav-link">Dashboard</NavLink>
-          <NavLink to="/projects" className="nav-link">Projects</NavLink>
-          <NavLink to="/files" className="nav-link">My Files</NavLink>
-          <NavLink to="/reports" className="nav-link">Reports</NavLink>
-          <NavLink to="/documentation" className="nav-link">Docs</NavLink>
-          <NavLink to="/tools" className="nav-link">Tools</NavLink>
-          {user?.role === "admin" && <NavLink to="/monitoring" className="nav-link">Monitoring</NavLink>}
-          <NavLink to="/about" className="nav-link">About</NavLink>
-        </div>
-
-        <ProfileMenu user={user} onLogout={onLogout} onSettings={onSettings} />
-      </nav>
-
-      <main className="main-panel">
-        <header className="page-header">
-          <div>
-            <h1>{title}</h1>
-            {subtitle && <p>{subtitle}</p>}
+      <div className="shell-body">
+        <header className="top-bar">
+          <div className="top-bar-leading">
+            <button
+              type="button"
+              className="nav-toggle"
+              aria-label={navOpen ? "Close menu" : "Open menu"}
+              aria-expanded={navOpen}
+              aria-controls="app-navigation"
+              onClick={() => setNavOpen((open) => !open)}
+            >
+              <MenuIcon />
+            </button>
+            <div className="page-heading">
+              <h1>{title}</h1>
+              {subtitle ? <p>{subtitle}</p> : null}
+            </div>
           </div>
-          {actions && <div className="page-actions">{actions}</div>}
+          <div className="top-bar-trailing">
+            {actions ? <div className="page-actions">{actions}</div> : null}
+            <ThemeToggle />
+            <ProfileMenu user={user} onLogout={onLogout} onSettings={onSettings} />
+          </div>
         </header>
-        {children}
-      </main>
+        <main className="main-panel" id="main-content" tabIndex={-1}>
+          {children}
+        </main>
+      </div>
     </div>
+  );
+}
+
+function HexIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" />
+    </svg>
+  );
+}
+
+function MenuIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M20 14.5A8 8 0 1110 4a6.5 6.5 0 0010 10.5z" />
+    </svg>
+  );
+}
+
+function NavIcon({ name }) {
+  const paths = {
+    grid: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" /></>,
+    folder: <path d="M4 7.5A1.5 1.5 0 015.5 6H10l1.5 2H18.5A1.5 1.5 0 0120 9.5v8A1.5 1.5 0 0118.5 19h-13A1.5 1.5 0 014 17.5v-10z" />,
+    files: <><path d="M8 4h7l4 4v12H8z" /><path d="M15 4v4h4" /><path d="M5 8h2M5 12h2M5 16h2" /></>,
+    chart: <path d="M5 19V10M10 19V5M15 19v-6M20 19V8" />,
+    book: <path d="M5 5.5A2.5 2.5 0 017.5 3H20v16H7.5A2.5 2.5 0 005 21.5zM5 5.5V21" />,
+    wrench: <path d="M14.5 6.5a4 4 0 01-5.3 5.3L5 16l3 3 4.2-4.2a4 4 0 005.3-5.3L15 12l-3-3 2.5-2.5z" />,
+    pulse: <path d="M3 12h4l2-5 4 10 2-5h6" />,
+    info: <><circle cx="12" cy="12" r="8" /><path d="M12 11v5M12 8h.01" /></>,
+  };
+  return (
+    <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      {paths[name]}
+    </svg>
   );
 }
 

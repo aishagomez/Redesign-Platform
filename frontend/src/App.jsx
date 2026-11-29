@@ -55,6 +55,7 @@ import {
   PipelineCard,
   StageNode,
   StatusBadge,
+  ThemeToggle,
   ToolsPanel,
 } from "./components";
 
@@ -128,17 +129,46 @@ function ProtectedLayout({ children, title, subtitle, actions, user }) {
   );
 }
 
-function AuthShell({ eyebrow, title, description, icon, children }) {
+function AuthShell({ eyebrow, title, description, icon, wide = false, children }) {
   return (
-    <div className="login-page">
-      <div className="login-panel register-panel">
-        <div className="login-header">
-          <div className="login-icon">{icon}</div>
-          <div className="eyebrow">{eyebrow}</div>
+    <div className={`login-page ${wide ? "is-wide" : ""}`}>
+      <aside className="login-hero">
+        <div className="login-hero-brand">
+          <div className="login-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" />
+            </svg>
+          </div>
+          <div>
+            <strong>Protein Redesign</strong>
+            <span>Pipeline Console</span>
+          </div>
         </div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-        {children}
+        <div className="login-hero-copy">
+          <h2>Staged bioinformatics, in one console.</h2>
+          <p>Compose refinement, docking, and interaction-optimization workflows, then follow every stage through to its artifacts.</p>
+        </div>
+        <ul className="login-hero-points">
+          <li>Projects, pipelines, and shared workspaces</li>
+          <li>Live stage status and downloadable outputs</li>
+          <li>Reports with scientific comparisons</li>
+        </ul>
+        <div className="login-hero-footer">
+          <ThemeToggle />
+        </div>
+      </aside>
+      <div className="login-stage">
+        <div className={`login-panel ${wide ? "register-panel" : ""}`}>
+          <div className="login-header">
+            <div className="login-icon">{icon}</div>
+            <div>
+              <div className="eyebrow">{eyebrow}</div>
+              <h1>{title}</h1>
+            </div>
+          </div>
+          {description ? <p className="login-description">{description}</p> : null}
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -292,6 +322,7 @@ function RegisterPage() {
       title="Create your operator account"
       description="Register a user to access projects, launch staged executions, and monitor the complete lifecycle."
       icon="RX"
+      wide
     >
       <form className="form-stack" onSubmit={handleSubmit}>
         <div className="auth-grid">
