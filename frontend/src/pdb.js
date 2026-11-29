@@ -21,8 +21,35 @@ const RESIDUE_CLASS = {
   GLU: "negative",
 };
 
+const ONE_LETTER = {
+  ALA: "A", ARG: "R", ASN: "N", ASP: "D", CYS: "C", GLN: "Q", GLU: "E", GLY: "G",
+  HIS: "H", ILE: "I", LEU: "L", LYS: "K", MET: "M", PHE: "F", PRO: "P", SER: "S",
+  THR: "T", TRP: "W", TYR: "Y", VAL: "V",
+};
+
 export function residueClass(name) {
   return RESIDUE_CLASS[name] || "other";
+}
+
+export function oneLetter(name) {
+  return ONE_LETTER[name] || "X";
+}
+
+export function bFactorRange(pdbText) {
+  let min = Infinity;
+  let max = -Infinity;
+  let count = 0;
+  for (const line of String(pdbText || "").split(/\r?\n/)) {
+    if (!line.startsWith("ATOM") && !line.startsWith("HETATM")) continue;
+    const raw = line.slice(60, 66).trim();
+    const value = Number(raw);
+    if (!Number.isFinite(value)) continue;
+    count += 1;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  if (!count || max <= 0) return null;
+  return { min, max, count };
 }
 
 export function isPdbName(name) {

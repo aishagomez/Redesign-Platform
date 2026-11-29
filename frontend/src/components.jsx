@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, Link } from "react-router-dom";
 import { useState, useRef, useEffect } from "react";
 import {
   Activity,
@@ -15,9 +15,11 @@ import {
   X,
   Files,
   ChartColumn,
+  CircleHelp,
 } from "lucide-react";
 import { cleanErrorMessage } from "./api";
 import { applyTheme, getStoredTheme, persistTheme, systemTheme } from "./theme";
+import { formatDuration, formatRelative } from "./time";
 
 const NAV_ICONS = {
   grid: LayoutDashboard,
@@ -37,6 +39,17 @@ export function LogoMark() {
       <path d="M7 21.5c2.2-5.2 4.2-5.2 6.4 0s4.2 5.2 6.4 0 4.2-5.2 6.4 0" fill="none" stroke="#d7b56a" strokeWidth="1.4" strokeLinecap="round" />
       <path d="M7 16.5c2.2-5.2 4.2-5.2 6.4 0s4.2 5.2 6.4 0 4.2-5.2 6.4 0" fill="none" stroke="#8fd0cb" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
+  );
+}
+
+export function When({ value, start, end }) {
+  const when = formatRelative(value || start);
+  if (!when) return <span>Not started</span>;
+  const duration = formatDuration(start || value, end);
+  return (
+    <span title={when.absolute}>
+      {when.relative}{duration ? ` · ${duration}` : ""}
+    </span>
   );
 }
 
@@ -160,6 +173,12 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
 
         <div className="profile-dropdown-divider"></div>
 
+        {user?.role === "admin" ? (
+          <Link className="profile-dropdown-item" to="/monitoring" onClick={() => setIsOpen(false)}>
+            <Activity size={16} strokeWidth={1.75} />
+            Monitoring
+          </Link>
+        ) : null}
         {user?.role !== "guest" ? (
           <button type="button" className="profile-dropdown-item" onClick={() => { setIsOpen(false); onSettings?.(); }}>
             <Settings size={16} strokeWidth={1.75} />
@@ -178,19 +197,44 @@ export function ProfileMenu({ user, onLogout, onSettings }) {
   );
 }
 
+function HelpMenu({ onNavigate }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    function onDoc(event) {
+      if (ref.current && !ref.current.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, []);
+  return (
+    <div className={`help-menu ${open ? "is-open" : ""}`} ref={ref}>
+      <button type="button" className="nav-link help-trigger" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <CircleHelp className="nav-icon" size={16} strokeWidth={1.75} />
+        <span>Help</span>
+      </button>
+      <div className="help-dropdown" role="menu">
+        <NavLink to="/documentation" className="profile-dropdown-item" onClick={() => { setOpen(false); onNavigate?.(); }}>Docs</NavLink>
+        <NavLink to="/about" className="profile-dropdown-item" onClick={() => { setOpen(false); onNavigate?.(); }}>About</NavLink>
+      </div>
+    </div>
+  );
+}
+
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", end: true, icon: "grid" },
   { to: "/projects", label: "Projects", icon: "folder" },
-  { to: "/files", label: "My Files", icon: "files" },
+  { to: "/files", label: "Files", icon: "files" },
   { to: "/reports", label: "Reports", icon: "chart" },
-  { to: "/documentation", label: "Docs", icon: "book" },
   { to: "/tools", label: "Tools", icon: "wrench" },
-  { to: "/monitoring", label: "Monitoring", icon: "pulse", admin: true },
-  { to: "/about", label: "About", icon: "info" },
 ];
 
-export function AppShell({ title, subtitle, actions, children, user, onLogout, onSettings }) {
+export function AppShell({ title, actions, children, user, onLogout, onSettings }) {
   const [navOpen, setNavOpen] = useState(false);
+
+  useEffect(() => {
+    document.title = title ? `${title} · Protein Redesign` : "Protein Redesign";
+  }, [title]);
 
   useEffect(() => {
     if (!navOpen) return undefined;
@@ -201,7 +245,7 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [navOpen]);
 
-  const items = NAV_ITEMS.filter((item) => !item.admin || user?.role === "admin");
+  const items = NAV_ITEMS;
 
   return (
     <div className="app-shell">
@@ -237,6 +281,7 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
               <span>{item.label}</span>
             </NavLink>
           ))}
+          <HelpMenu onNavigate={() => setNavOpen(false)} />
         </nav>
         <div className="top-nav-tools">
           <ThemeToggle />
@@ -250,10 +295,7 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
       />
       <main className="main-panel" id="main-content" tabIndex={-1}>
         <div className="page-heading">
-          <div>
-            <h1>{title}</h1>
-            {subtitle ? <p>{subtitle}</p> : null}
-          </div>
+          <h1>{title}</h1>
           {actions ? <div className="page-actions">{actions}</div> : null}
         </div>
         {children}
@@ -267,13 +309,12 @@ function NavIcon({ name }) {
   return <Icon className="nav-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
 }
 
-export function Panel({ title, description, actions, children }) {
+export function Panel({ title, actions, children }) {
   return (
     <section className="panel">
       <div className="panel-header">
         <div>
           <h2>{title}</h2>
-          {description && <p>{description}</p>}
         </div>
         {actions}
       </div>
@@ -319,15 +360,15 @@ export function ExecutionTable({ rows, onOpen }) {
         <tbody>
           {rows.map((row) => (
             <tr key={row.pipeline_id}>
-              <td>
+              <td data-label="Pipeline">
                 <div className="table-primary">Pipeline #{row.pipeline_id}</div>
                 <div className="table-secondary">{row.project_name}</div>
               </td>
-              <td><StatusBadge status={row.status} /></td>
-              <td>{row.current_stage || "n/a"}</td>
-              <td className="num">{row.progress.completed}/{row.progress.total}</td>
-              <td>{row.started_at ? new Date(row.started_at).toLocaleString() : "n/a"}</td>
-              <td>
+              <td data-label="Status"><StatusBadge status={row.status} /></td>
+              <td data-label="Current stage">{row.current_stage || "Not reported"}</td>
+              <td className="num" data-label="Progress">{row.progress.completed}/{row.progress.total}</td>
+              <td data-label="Started"><When value={row.started_at} start={row.started_at} end={row.finished_at} /></td>
+              <td data-label="">
                 <button className="link-button" onClick={() => onOpen(row)}>Open</button>
               </td>
             </tr>
@@ -369,7 +410,6 @@ export function ToolsPanel({ tools }) {
           <div className="worker-title">{tool.name}</div>
           <StatusBadge status={tool.status || "available"} />
           <div className="worker-caption">{tool.description || "No description"}</div>
-          <div className="worker-caption">Params: {tool.parameters?.length || 0}</div>
         </div>
       ))}
     </div>
@@ -388,12 +428,28 @@ export function StageNode({ stage }) {
       </div>
       <div className="stage-details">
         <div>Tool: {stage.tool}</div>
-        <div>Retry count: {stage.retry_count}</div>
-        <div>Task id: {stage.celery_task_id || "n/a"}</div>
       </div>
+      <details className="technical-details">
+        <summary>Technical details</summary>
+        <div>Retries: {stage.retry_count ?? 0}</div>
+        {stage.celery_task_id ? <div>Task id: {stage.celery_task_id}</div> : null}
+      </details>
       {stage.error_message && <div className="error-box">{cleanErrorMessage(stage.error_message)}</div>}
     </div>
   );
+}
+
+export function validateToolValues(tool, values) {
+  const messages = {};
+  for (const parameter of tool?.parameters || []) {
+    if (parameter.is_output || parameter.name === "output_dir" || parameter.optional) continue;
+    const value = values?.[parameter.name];
+    if (parameter.data_type === "bool") continue;
+    if (value === "" || value === null || value === undefined) {
+      messages[parameter.name] = "This field is required.";
+    }
+  }
+  return messages;
 }
 
 export function ParameterFormGenerator({
@@ -402,6 +458,7 @@ export function ParameterFormGenerator({
   projectFiles = [],
   uploadState = "",
   localId = "",
+  errors = {},
   onUploadFile,
   onChange,
 }) {
@@ -409,31 +466,40 @@ export function ParameterFormGenerator({
     .filter((parameter) => !parameter.is_output)
     .filter((parameter) => parameter.name !== "output_dir")
     .sort((a, b) => (a.position ?? 999) - (b.position ?? 999));
-  const primaryParameters = visibleParameters.filter(isPrimaryParameter);
-  const advancedParameters = visibleParameters.filter((parameter) => !isPrimaryParameter(parameter));
+  const groups = new Map();
+  for (const parameter of visibleParameters) {
+    const name = parameter.group || parameter.section || (parameter.optional ? "Optional" : "Required");
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(parameter);
+  }
 
   return (
     <div className="parameter-layout">
-      <div className="parameter-stack">
-        {primaryParameters.map((parameter) => {
-          return renderParameterField(parameter, values, projectFiles, uploadState, localId, onUploadFile, onChange);
-        })}
-      </div>
-      {advancedParameters.length ? (
-        <details className="advanced-panel">
-          <summary>Advanced parameters</summary>
-          <div className="parameter-stack advanced-stack">
-            {advancedParameters.map((parameter) =>
-              renderParameterField(parameter, values, projectFiles, uploadState, localId, onUploadFile, onChange),
-            )}
+      {[...groups.entries()].map(([groupName, parameters]) => (
+        <fieldset className="parameter-group" key={groupName}>
+          <legend>{groupName}</legend>
+          <div className="parameter-stack">
+            {parameters.map((parameter) => (
+              <ParameterField
+                key={parameter.name}
+                parameter={parameter}
+                values={values}
+                projectFiles={projectFiles}
+                uploadState={uploadState}
+                localId={localId}
+                error={errors?.[parameter.name]}
+                onUploadFile={onUploadFile}
+                onChange={onChange}
+              />
+            ))}
           </div>
-        </details>
-      ) : null}
+        </fieldset>
+      ))}
     </div>
   );
 }
 
-function renderParameterField(parameter, values, projectFiles, uploadState, localId, onUploadFile, onChange) {
+function ParameterField({ parameter, values, projectFiles, uploadState, localId, error, onUploadFile, onChange }) {
   const key = parameter.name;
   const currentValue = values[key] ?? parameter.default_value ?? (parameter.data_type === "bool" ? false : "");
   const inputType = parameter.data_type === "int" || parameter.data_type === "float" ? "number" : "text";
@@ -442,14 +508,14 @@ function renderParameterField(parameter, values, projectFiles, uploadState, loca
 
   if (parameter.data_type === "bool") {
     return (
-      <label key={key} className="field checkbox-field">
-        <span>{parameter.ui_label || parameter.name}</span>
+      <label className="field checkbox-field">
+        <span>{parameter.ui_label || parameter.name}{parameter.optional ? "" : " *"}</span>
         <input
           type="checkbox"
           checked={Boolean(currentValue)}
           onChange={(event) => onChange(key, event.target.checked)}
         />
-        {parameter.description && <small>{parameter.description}</small>}
+        <FieldNotes parameter={parameter} error={error} />
       </label>
     );
   }
@@ -459,7 +525,7 @@ function renderParameterField(parameter, values, projectFiles, uploadState, loca
     const uploadLabel = parameter.data_type === "directory" ? "Upload .zip" : "Upload file";
     return (
       <div key={key} className="field">
-        <label>{parameter.ui_label || parameter.name}</label>
+        <label>{parameter.ui_label || parameter.name}{parameter.optional ? "" : " *"}</label>
         <select
           value={currentValue}
           onChange={(event) => onChange(key, event.target.value)}
@@ -482,22 +548,35 @@ function renderParameterField(parameter, values, projectFiles, uploadState, loca
             {uploadState === uploadKey ? "Uploading..." : currentValue.split(/[\\/]/).pop() || "No file selected"}
           </span>
         </div>
-        {parameter.description && <small>{parameter.description}</small>}
+        <FieldNotes parameter={parameter} error={error} preview={currentValue ? currentValue.split(/[\\/]/).pop() : ""} />
       </div>
     );
   }
 
   return (
-    <label key={key} className="field">
-      <span>{parameter.ui_label || parameter.name}</span>
+    <label className="field">
+      <span>{parameter.ui_label || parameter.name}{parameter.optional ? "" : " *"}</span>
       <input
         type={inputType}
         value={currentValue}
         placeholder={parameter.format || parameter.name}
         onChange={(event) => onChange(key, event.target.value)}
       />
-      {parameter.description && <small>{parameter.description}</small>}
+      <FieldNotes parameter={parameter} error={error} />
     </label>
+  );
+}
+
+function FieldNotes({ parameter, error, preview }) {
+  return (
+    <>
+      {parameter.description ? <small>{parameter.description}</small> : null}
+      {parameter.default_value !== null && parameter.default_value !== undefined && parameter.default_value !== "" ? (
+        <small>Default: {String(parameter.default_value)}</small>
+      ) : null}
+      {preview ? <small>Selected file: {preview}</small> : null}
+      {error ? <small className="field-error">{error}</small> : null}
+    </>
   );
 }
 

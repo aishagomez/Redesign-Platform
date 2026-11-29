@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 
 import {
   addGroupMember,
@@ -56,12 +56,13 @@ import {
   PipelineCard,
   LogoMark,
   Skeleton,
-  StageNode,
   StatusBadge,
   ThemeToggle,
-  ToolsPanel,
+  When,
 } from "./components";
 import { StageTrack, StructurePanel } from "./domain";
+import { NewRunPage } from "./NewRunPage";
+import { formatDuration } from "./time";
 import { isPdbName } from "./pdb";
 
 function usePolling(loader, deps, intervalMs = 6000) {
@@ -425,23 +426,13 @@ function DashboardPage({ user }) {
           )}
         </Panel>
         <div className="stacked-panels">
-          <Panel title="Recent failures" description="Latest broken stages and their messages">
+          <Panel title="Recent failures">
             <div className="failure-list">
               {(data?.recent_failures || []).map((failure) => (
-                <div className="failure-item" key={failure.stage_execution_id}>
-                  <div className="failure-title">
-                    <span>{failure.stage_name}</span>
-                    <StatusBadge status="failed" />
-                  </div>
-                  <div className="table-secondary">Pipeline #{failure.pipeline_id} - {failure.tool}</div>
-                  <div className="failure-message">{cleanErrorMessage(failure.error_message || "No error message stored.")}</div>
-                </div>
+                <FailureCard key={failure.stage_execution_id} failure={failure} />
               ))}
               {!data?.recent_failures?.length ? <div className="empty-state">{user?.role === "admin" ? "No recent failures." : "Recent failures are available in admin observability."}</div> : null}
             </div>
-          </Panel>
-          <Panel title="Available stage tools" description="Tools imported into the system for pipeline stages">
-            <ToolsPanel tools={data?.tools || []} />
           </Panel>
         </div>
       </div>
@@ -817,7 +808,6 @@ function ProjectsPage({ user }) {
   const navigate = useNavigate();
   const [projectForm, setProjectForm] = useState({ name: "", description: "", group_id: "" });
   const [pipelineVersion, setPipelineVersion] = useState({});
-  const [deleteConfirmKey, setDeleteConfirmKey] = useState("");
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -866,16 +856,9 @@ function ProjectsPage({ user }) {
   }
 
   async function handleDeletePipeline(projectId, pipelineId) {
-    const confirmKey = `${projectId}:${pipelineId}`;
-    if (deleteConfirmKey !== confirmKey) {
-      setDeleteConfirmKey(confirmKey);
-      return;
-    }
-
     setError("");
     try {
       await deletePipeline(projectId, pipelineId);
-      setDeleteConfirmKey("");
       setRefreshKey((value) => value + 1);
     } catch (err) {
       setError(err.message || "Unable to delete the pipeline.");
@@ -955,8 +938,6 @@ function ProjectsPage({ user }) {
                   </div>
                   <div className="pipeline-list">
                     {pipelines.map((pipeline) => {
-                      const confirmKey = `${project.id}:${pipeline.id}`;
-                      const needsDeleteConfirm = deleteConfirmKey === confirmKey;
                       return (
                         <div key={pipeline.id} className="pipeline-row-item">
                           <button
@@ -965,16 +946,11 @@ function ProjectsPage({ user }) {
                           >
                             <div>
                               <div className="table-primary">Pipeline #{pipeline.id}</div>
-                              <div className="table-secondary">{pipeline.version || "no version"}</div>
+                              <div className="table-secondary">{pipeline.version || "No version"} · <When value={pipeline.started_at} /></div>
                             </div>
                             <StatusBadge status={pipeline.status} />
                           </button>
-                          <button
-                            className={`btn btn-destructive btn-sm ${needsDeleteConfirm ? "is-confirming" : ""}`}
-                            onClick={() => handleDeletePipeline(project.id, pipeline.id)}
-                          >
-                            {needsDeleteConfirm ? "Confirm delete" : "Delete"}
-                          </button>
+                          <PipelineMenu onDelete={() => handleDeletePipeline(project.id, pipeline.id)} />
                         </div>
                       );
                     })}
@@ -986,6 +962,14 @@ function ProjectsPage({ user }) {
           </div>
         </Panel>
       </div>
+    </ProtectedLayout>
+  );
+}
+
+function NewRunRoute({ user }) {
+  return (
+    <ProtectedLayout title="New run" user={user}>
+      <NewRunPage user={user} />
     </ProtectedLayout>
   );
 }
@@ -1005,6 +989,9 @@ function PipelineDetailPage({ user }) {
   const [uploadingField, setUploadingField] = useState("");
   const [approvalParamsByStage, setApprovalParamsByStage] = useState({});
   const [refreshKey, setRefreshKey] = useState(0);
+  const [stageTab, setStageTab] = useState("view");
+  const [projectName, setProjectName] = useState("");
+  const [showRawError, setShowRawError] = useState(false);
 
   const { data, loading } = usePolling(async () => {
     const [pipeline, execution, stages, toolList, typeList, projectFiles] = await Promise.all([
@@ -1259,6 +1246,36 @@ function PipelineDetailPage({ user }) {
     }
   }
 
+  useEffect(() => {
+    let cancelled = false;
+    getProjects()
+      .then((projects) => {
+        if (cancelled) return;
+        const match = (projects || []).find((project) => String(project.id) === String(projectId));
+        setProjectName(match?.name || "");
+      })
+      .catch(() => {
+        if (!cancelled) setProjectName("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  async function retrySelected(stage) {
+    setError("");
+    try {
+      await retryStage(pipelineId, {
+        stage_execution_id: Number(stage.id),
+        stage_order_index: Number(stage.stage_order_index),
+        new_params: stage.params || {},
+      });
+      setRefreshKey((value) => value + 1);
+    } catch (err) {
+      setError(err.message || "Unable to retry the stage.");
+    }
+  }
+
   async function handleRetry() {
     if (!selectedRetryStage) {
       setError("Select an executed stage to retry.");
@@ -1280,267 +1297,173 @@ function PipelineDetailPage({ user }) {
   return (
     <ProtectedLayout
       title={`Pipeline #${pipelineId}`}
-      subtitle="Execution viewer, launcher and stage-level inspection"
       user={user}
+      actions={(
+        <div className="page-actions">
+          <StatusBadge status={executionStatus} />
+          <Link className="btn btn-primary btn-sm" to={`/projects/${projectId}/pipelines/${pipelineId}/new-run`}>New run</Link>
+        </div>
+      )}
     >
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link to="/projects">Projects</Link>
+        <span>/</span>
+        <span>{projectName || `Project ${projectId}`}</span>
+        <span>/</span>
+        <span>Pipeline #{pipelineId}</span>
+      </nav>
       {error ? <div className="error-box">{error}</div> : null}
       {loading && !data ? <Skeleton label="Loading pipeline" /> : null}
       <StageTrack stages={data?.stages} activeId={selectedStage?.id} onSelect={setSelectedStageId} />
-      <div className="pipeline-detail-grid">
-        <div className="stacked-panels">
-          <Panel title="Pipeline state" description="Current orchestration status">
-            <div className="pipeline-summary-grid">
-              <div>
-                <div className="eyebrow">Version</div>
-                <div className="pipeline-title">{data?.pipeline?.version || "n/a"}</div>
+      {selectedStage ? (
+        <Panel title={selectedStage.tool || selectedStage.stage_name || "Stage"} actions={<StatusBadge status={selectedStage.status} />}>
+          <div className="stage-result-head">
+            <div>Tool: {selectedStage.tool || "Not recorded"}</div>
+            <div>Duration: {formatDuration(selectedStage.started_at, selectedStage.finished_at) || "Still running"}</div>
+            <div>Pause between stages: {data?.execution?.pause_between_stages ? "Yes" : "No"}</div>
+          </div>
+          {selectedStage.error_message ? (
+            <div className="failure-item">
+              <div className="failure-message">{cleanErrorMessage(selectedStage.error_message)}</div>
+              <div className="page-actions">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowRawError((value) => !value)}>View log</button>
+                {["failed", "completed"].includes(selectedStage.status) ? (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => retrySelected(selectedStage)}>Retry stage</button>
+                ) : null}
               </div>
-              <div>
-                <div className="eyebrow">Pipeline status</div>
-                <StatusBadge status={executionStatus} />
-              </div>
-              <div>
-                <div className="eyebrow">Pause between stages</div>
-                <div>{String(data?.execution?.pause_between_stages ?? false)}</div>
-              </div>
+              {showRawError ? <pre className="log-viewer">{selectedStage.error_message}</pre> : null}
             </div>
-            <div className="stage-list">
-              {(data?.stages || []).map((stage) => (
-                <button key={stage.id} className="stage-button-reset" onClick={() => setSelectedStageId(stage.id)}>
-                  <StageNode stage={stage} />
+          ) : null}
+          <div className="stage-tabs" role="tablist">
+            {["view", "configuration", "files"].map((name) => (
+              <button key={name} type="button" className={stageTab === name ? "is-current" : ""} onClick={() => setStageTab(name)}>{name[0].toUpperCase() + name.slice(1)}</button>
+            ))}
+          </div>
+          {stageTab === "view" ? (
+            <div className="detail-block">
+              {structure.status === "loading" ? <Skeleton label="Loading structure" rows={3} /> : null}
+              {structure.status === "error" ? <div className="empty-state compact">The PDB could not be read.</div> : null}
+              {structure.status === "ready" || structure.status === "idle" ? (
+                <StructurePanel pdbText={structure.text} fileName={structure.name || "structure.pdb"} />
+              ) : null}
+            </div>
+          ) : null}
+          {stageTab === "configuration" ? (
+            <div className="detail-block">
+              {selectedStage.status === "waiting_for_approval" ? (
+                <>
+                  <p className="table-secondary">This stage is paused. Review its parameters, then continue.</p>
+                  <ParameterFormGenerator
+                    tool={selectedStageTool}
+                    values={selectedStageApprovalParams}
+                    projectFiles={data?.projectFiles || []}
+                    uploadState={uploadingField}
+                    localId={`approval-${selectedStage.id}`}
+                    onUploadFile={handleUploadForApproval}
+                    onChange={(key, value) =>
+                      setApprovalParamsByStage((current) => ({
+                        ...current,
+                        [selectedStage.id]: {
+                          ...(current[selectedStage.id] || selectedStageApprovalParams),
+                          [key]: normalizeFieldValue(value),
+                        },
+                      }))
+                    }
+                  />
+                  <button className="btn btn-secondary btn-md" onClick={handleApprove}>Approve next stage</button>
+                </>
+              ) : (
+                <ParameterFormGenerator
+                  tool={selectedStageTool}
+                  values={selectedStage.params || {}}
+                  projectFiles={data?.projectFiles || []}
+                  onChange={() => {}}
+                />
+              )}
+              {!selectedStageTool ? <div className="empty-state compact">No parameter definition is available for this stage.</div> : null}
+            </div>
+          ) : null}
+          {stageTab === "files" ? (
+            <div className="pipeline-list">
+              {artifacts.map((artifact) => (
+                <button key={artifact.path} className="pipeline-list-item" onClick={() => downloadStageArtifact(selectedStage.id, artifact.path)}>
+                  <div>
+                    <div className="table-primary">{artifact.name}</div>
+                    <div className="table-secondary">{formatBytes(artifact.size)}</div>
+                  </div>
+                  <span className="link-button">Download</span>
                 </button>
               ))}
+              {!artifacts.length ? <div className="empty-state compact">No downloadable artifacts yet.</div> : null}
             </div>
-          </Panel>
-
-          <Panel title="Execution composer" description="Build a new run from imported tools and their contracts">
-            <div className="composer-toolbar">
-              <label className="checkbox-inline">
-                <input
-                  type="checkbox"
-                  checked={pauseBetweenStages}
-                  onChange={(event) => setPauseBetweenStages(event.target.checked)}
-                />
-                Pause between stages
-              </label>
-              <button className="btn btn-primary btn-md" disabled={!composerStages.length} onClick={handleLaunch}>
-                Launch execution
-              </button>
-              <button className="btn btn-secondary btn-md" onClick={addComposerStage}>
-                Add stage
-              </button>
-            </div>
-            <div className="composer-list">
-              {composerStages.map((stage, index) => {
-                const tool = tools.find((item) => item.id === Number(stage.toolId));
-                const toolsForStageType = getToolsForStageName(tools, serviceTypes, stage.stageName || stage.stageType);
-                return (
-                  <div className="composer-stage" key={stage.localId}>
-                    <div className="composer-stage-top">
-                      <div>
-                        <div className="eyebrow">Stage {index + 1}</div>
-                        <div className="pipeline-title">{tool?.name || "Select tool"}</div>
-                      </div>
-                      <button className="btn btn-destructive btn-sm" onClick={() => removeComposerStage(stage.localId)}>
-                        Remove
-                      </button>
-                    </div>
-                    <div className="two-column-layout compact">
-                      <label className="field">
-                        <span>Phase</span>
-                        <select
-                          value={stage.stageName || stage.stageType}
-                          onChange={(event) => {
-                            const nextStageName = event.target.value;
-                            const nextTool = getToolsForStageName(tools, serviceTypes, nextStageName)[0];
-                            updateComposerStage(stage.localId, {
-                              stageType: nextStageName,
-                              stageName: nextStageName,
-                              toolId: nextTool?.id || "",
-                              params: buildDefaultParams(nextTool, data?.projectFiles || []),
-                            });
-                          }}
-                        >
-                          {stageTypeOptions.map((option) => (
-                            <option key={option.name} value={option.name}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="field">
-                        <span>Tool</span>
-                        <select
-                          value={stage.toolId}
-                          onChange={(event) => {
-                            const nextTool = tools.find((item) => item.id === Number(event.target.value));
-                            updateComposerStage(stage.localId, {
-                              toolId: Number(event.target.value),
-                              stageType: stage.stageName || stage.stageType,
-                              stageName: nextTool
-                                ? resolveStageName(nextTool, serviceTypes)
-                                : stage.stageName || stage.stageType,
-                              params: buildDefaultParams(nextTool, data?.projectFiles || []),
-                            });
-                          }}
-                        >
-                          <option value="">Select tool</option>
-                          {toolsForStageType.map((toolOption) => (
-                            <option key={toolOption.id} value={toolOption.id}>
-                              {toolOption.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    <ParameterFormGenerator
-                      tool={tool}
-                      stageName={stage.stageName}
-                      values={stage.params}
-                      projectFiles={data?.projectFiles || []}
-                      uploadState={uploadingField}
-                      localId={stage.localId}
-                      onUploadFile={handleUploadForStage}
-                      onChange={(key, value) =>
-                        updateComposerStage(stage.localId, {
-                          params: { ...stage.params, [key]: normalizeFieldValue(value) },
-                        })
-                      }
-                    />
-                  </div>
-                );
-              })}
-              {!composerStages.length ? <div className="empty-state">Start by adding a stage to compose a new execution.</div> : null}
-            </div>
-          </Panel>
-        </div>
-        <div className="stacked-panels">
-          <Panel
-            title="Execution detail"
-            description="Live detail, outputs and failure context for the selected stage"
-            actions={selectedStage ? <StatusBadge status={selectedStage.status} /> : null}
-          >
-            {selectedStage ? (
-              <>
-                <div className="detail-block">
-                  <div className="eyebrow">Tool</div>
-                  <div>{selectedStage.tool}</div>
-                </div>
-
-                <div className="detail-block">
-                  <div className="eyebrow">Structure</div>
-                  {structure.status === "loading" ? <Skeleton label="Loading structure" rows={3} /> : null}
-                  {structure.status === "error" ? <div className="empty-state compact">The PDB could not be read.</div> : null}
-                  {structure.status === "ready" ? <StructurePanel pdbText={structure.text} fileName={structure.name} /> : null}
-                  {structure.status === "idle" ? <div className="empty-state compact">No PDB artifact on the selected stage yet.</div> : null}
-                </div>
-
-                <div className="detail-block">
-                  <div className="eyebrow">Downloads</div>
-                  <div className="pipeline-list">
-                    {artifacts.map((artifact) => (
-                      <button
-                        key={artifact.path}
-                        className="pipeline-list-item"
-                        onClick={() => downloadStageArtifact(selectedStage.id, artifact.path)}
-                      >
-                        <div>
-                          <div className="table-primary">{artifact.name}</div>
-                          <div className="table-secondary">{formatBytes(artifact.size)}</div>
-                        </div>
-                        <span className="link-button">Download</span>
-                      </button>
-                    ))}
-                    {!artifacts.length ? <div className="empty-state compact">No downloadable artifacts yet.</div> : null}
-                  </div>
-                </div>
-                {selectedStage.status === "waiting_for_approval" ? (
-                  <div className="detail-block approval-block">
-                    <div className="eyebrow">Manual approval</div>
-                    <div className="table-secondary">
-                      This stage is paused and waiting for manual approval. You can review and adjust its parameters before continuing.
-                    </div>
-                    <ParameterFormGenerator
-                      tool={selectedStageTool}
-                      stageName={selectedStage.stage_name}
-                      values={selectedStageApprovalParams}
-                      projectFiles={data?.projectFiles || []}
-                      uploadState={uploadingField}
-                      localId={`approval-${selectedStage.id}`}
-                      onUploadFile={handleUploadForApproval}
-                      onChange={(key, value) =>
-                        setApprovalParamsByStage((current) => ({
-                          ...current,
-                          [selectedStage.id]: {
-                            ...(current[selectedStage.id] || selectedStageApprovalParams),
-                            [key]: normalizeFieldValue(value),
-                          },
-                        }))
-                      }
-                    />
-                    <button className="btn btn-secondary btn-md" onClick={handleApprove}>
-                      Approve next stage
-                    </button>
-                  </div>
-                ) : null}
-                <div className="detail-block">
-                  <div className="eyebrow">Execution summary</div>
-                  <div className="summary-list">
-                    <div>Started: {selectedStage.started_at ? new Date(selectedStage.started_at).toLocaleString() : "n/a"}</div>
-                    <div>Finished: {selectedStage.finished_at ? new Date(selectedStage.finished_at).toLocaleString() : "n/a"}</div>
-                    <div>Retries: {selectedStage.retry_count}</div>
-                    <div>Runtime image: {selectedStage.output_metadata?.image || "n/a"}</div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="empty-state">Select a stage to inspect it.</div>
-            )}
-          </Panel>
-
-          <Panel title="Manual controls" description="Retry a stage with new params or resolve approval from the stage detail">
-            <div className="form-stack">
-              <div className="table-secondary">
-                {approvalWaiting
-                  ? "Select the waiting stage to approve it from its detail panel."
-                  : "Choose a completed or failed stage to retry with adjusted parameters."}
-              </div>
-              <label className="field">
-                <span>Stage to retry</span>
-                <select value={retryStageId} onChange={(event) => setRetryStageId(event.target.value)}>
-                  {!retryableStages.length ? <option value="">No executed stages yet</option> : null}
-                  {retryableStages.map((stage) => (
-                    <option key={stage.id} value={stage.id}>
-                      Stage {stage.stage_order_index + 1} - {stage.stage_name} - {stage.tool} - {stage.status}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selectedRetryStage ? (
-                <ParameterFormGenerator
-                  tool={retryStageTool}
-                  stageName={selectedRetryStage.stage_name}
-                  values={retryStageParams}
-                  projectFiles={data?.projectFiles || []}
-                  uploadState={uploadingField}
-                  localId={`retry-${selectedRetryStage.id}`}
-                  onUploadFile={handleUploadForRetry}
-                  onChange={(key, value) =>
-                    setRetryParamsByStage((current) => ({
-                      ...current,
-                      [selectedRetryStage.id]: {
-                        ...(current[selectedRetryStage.id] || retryStageParams),
-                        [key]: normalizeFieldValue(value),
-                      },
-                    }))
-                  }
-                />
-              ) : null}
-              <button className="btn btn-secondary btn-md" disabled={!selectedRetryStage} onClick={handleRetry}>Retry stage</button>
-            </div>
-          </Panel>
-        </div>
-      </div>
+          ) : null}
+          <details className="technical-details">
+            <summary>Technical details</summary>
+            <div>Retries: {selectedStage.retry_count ?? 0}</div>
+            {selectedStage.celery_task_id ? <div>Task id: {selectedStage.celery_task_id}</div> : null}
+            {selectedStage.output_metadata?.image ? <div>Runtime image: {selectedStage.output_metadata.image}</div> : null}
+            {selectedStage.started_at ? <div>Started: <When value={selectedStage.started_at} /></div> : null}
+          </details>
+        </Panel>
+      ) : (
+        <div className="empty-state">This pipeline has no stages yet. Start a new run to add tools.</div>
+      )}
     </ProtectedLayout>
+  );
+}
+
+function FailureCard({ failure }) {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const canOpen = failure?.project_id && failure?.pipeline_id;
+  return (
+    <div className="failure-item">
+      <div className="failure-title">
+        <span>{failure.stage_name || "Stage"}</span>
+        <StatusBadge status="failed" />
+      </div>
+      <div className="failure-message">{cleanErrorMessage(failure.error_message || "This stage failed.")}</div>
+      <div className="page-actions">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen((value) => !value)}>View log</button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={!canOpen}
+          title={canOpen ? "Open the pipeline to retry this stage" : "Retry is available from the pipeline once its project is known"}
+          onClick={() => navigate(`/projects/${failure.project_id}/pipelines/${failure.pipeline_id}`)}
+        >
+          Retry stage
+        </button>
+      </div>
+      {open ? <pre className="log-viewer">{failure.error_message || "No raw error was stored."}</pre> : null}
+    </div>
+  );
+}
+
+function PipelineMenu({ onDelete }) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className={`overflow-menu ${open ? "is-open" : ""}`}>
+      <button type="button" className="overflow-trigger" aria-label="More actions" onClick={() => setOpen((value) => !value)}>⋯</button>
+      {open ? (
+        <div className="help-dropdown" role="menu">
+          <button type="button" className="profile-dropdown-item" onClick={() => { setOpen(false); setConfirm(true); }}>Delete</button>
+        </div>
+      ) : null}
+      {confirm ? (
+        <div className="confirm-backdrop" role="presentation">
+          <div className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-pipeline-title">
+            <h3 id="delete-pipeline-title">Delete this pipeline?</h3>
+            <p>The pipeline record will be removed. This cannot be undone from the console.</p>
+            <div className="page-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirm(false)}>Cancel</button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => { setConfirm(false); onDelete(); }}>Delete pipeline</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -1994,7 +1917,7 @@ function ToolsPage({ user }) {
   }, [], 15000);
 
   function serviceTypeName(serviceTypeId) {
-    return data?.serviceTypes?.find((type) => type.id === serviceTypeId)?.name || `service_type_${serviceTypeId}`;
+    return data?.serviceTypes?.find((type) => type.id === serviceTypeId)?.name || "";
   }
 
   return (
@@ -2056,9 +1979,6 @@ function MonitoringPage({ user }) {
       {error ? <div className="error-box">{error}</div> : null}
       {loading && !data ? <Skeleton label="Loading monitoring" /> : null}
       <div className="stacked-panels">
-        <Panel title="Available stage tools" description="Imported tools that can be used in execution stages">
-          <ToolsPanel tools={data?.tools || []} />
-        </Panel>
         <Panel title="Active pipelines">
           <div className="card-grid">
             {(data?.pipelines || []).map((pipeline) => (
@@ -2153,6 +2073,7 @@ export function App() {
       <Route path="/files" element={<MyFilesPage user={user} />} />
       <Route path="/reports" element={<ReportsPage user={user} />} />
       <Route path="/documentation" element={<DocumentationPage user={user} />} />
+      <Route path="/projects/:projectId/pipelines/:pipelineId/new-run" element={<NewRunRoute user={user} />} />
       <Route path="/projects/:projectId/pipelines/:pipelineId" element={<PipelineDetailPage user={user} />} />
       <Route path="/tools" element={<ToolsPage user={user} />} />
       <Route path="/monitoring" element={user?.role === "admin" ? <MonitoringPage user={user} /> : <Navigate to="/" replace />} />
