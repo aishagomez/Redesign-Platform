@@ -1,47 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { parsePdbChains } from "./pdb";
 import { StatusBadge } from "./components";
 
-export function countBy(rows, pick) {
+export function stageMix(pipelines) {
   const counts = new Map();
-  for (const row of rows || []) {
-    const key = String(pick(row) || "").trim();
-    if (!key) continue;
-    counts.set(key, (counts.get(key) || 0) + 1);
+  for (const row of pipelines || []) {
+    const name = String(row.current_stage || "").trim();
+    if (!name) continue;
+    counts.set(name, (counts.get(name) || 0) + 1);
   }
-  return [...counts.entries()].map(([label, value]) => ({ label, value }));
+  return [...counts.entries()].map(([name, count]) => ({ name, count }));
 }
 
-export function ScoreChart({ points, formatter }) {
-  const rows = (points || []).filter((point) => Number.isFinite(point.value));
-  const [tick, setTick] = useState("#52525b");
-  useEffect(() => {
-    const read = () => {
-      const value = getComputedStyle(document.documentElement).getPropertyValue("--text-secondary").trim();
-      if (value) setTick(value);
-    };
-    read();
-    const observer = new MutationObserver(read);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => observer.disconnect();
-  }, []);
-  if (!rows.length) return <div className="empty-state compact">No chart data yet.</div>;
+export function PhaseRail({ items }) {
+  if (!items?.length) return null;
   return (
-    <div className="chart-frame" role="img" aria-label="Bar chart">
-      <ResponsiveContainer width="100%" height={Math.max(160, rows.length * 36)}>
-        <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
-          <XAxis type="number" hide />
-          <YAxis type="category" dataKey="label" width={128} tick={{ fontSize: 12, fill: tick }} />
-          <Tooltip
-            formatter={(value) => (formatter ? formatter(value) : value)}
-            cursor={{ fill: "rgba(16, 40, 58, 0.06)" }}
-            contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }}
-          />
-          <Bar dataKey="value" fill="#1f5f66" radius={[0, 3, 3, 0]} barSize={12} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <section className="phase-rail" aria-label="Pipelines by current stage">
+      {items.map((item) => (
+        <div className="phase-rail-item" key={item.name}>
+          <div className="phase-rail-count">{item.count}</div>
+          <div className="phase-rail-label">{item.name.replaceAll("_", " ")}</div>
+        </div>
+      ))}
+    </section>
   );
 }
 
