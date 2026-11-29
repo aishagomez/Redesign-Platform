@@ -38,6 +38,7 @@ import {
   login,
   register,
   removeGroupMember,
+  readStageArtifact,
   retryStage,
   runPipeline,
   updateGroupMember,
@@ -60,6 +61,8 @@ import {
   ThemeToggle,
   ToolsPanel,
 } from "./components";
+import { PhaseRail, StageTrack, StructurePanel, phaseCounts } from "./domain";
+import { isPdbName } from "./pdb";
 
 function usePolling(loader, deps, intervalMs = 6000) {
   const [data, setData] = useState(null);
@@ -139,10 +142,18 @@ function AuthShell({ eyebrow, title, description, wide = false, children }) {
           <LogoMark />
           <div>
             <strong>Protein Redesign</strong>
-            <span>Pipeline console</span>
+            <span>Three-phase bench</span>
           </div>
         </div>
-        <p className="login-hero-copy">Compose, run, and inspect staged bioinformatics pipelines.</p>
+        <div className="login-hero-story">
+          <h2>Refine. Dock. Optimize.</h2>
+          <p>One workspace for a multi-phase protein redesign: structure refinement, global docking, then interaction optimization. Each phase keeps its files, scores, and structures.</p>
+          <ol className="phase-legend">
+            <li><span>01</span><div><strong>Refinement</strong><em>gnn_refine</em></div></li>
+            <li><span>02</span><div><strong>Docking</strong><em>gramm</em></div></li>
+            <li><span>03</span><div><strong>Interaction</strong><em>protein_ea</em></div></li>
+          </ol>
+        </div>
         <div className="login-hero-footer">
           <ThemeToggle />
         </div>
@@ -400,6 +411,7 @@ function DashboardPage({ user }) {
       user={user}
     >
       {error ? <div className="error-box">{error}</div> : null}
+      <PhaseRail counts={phaseCounts(data?.pipelines)} />
       <div className="metrics-grid">
         <MetricCard label="Active pipelines" value={data?.kpis?.pipelines_active ?? "--"} />
         <MetricCard label="Running executions" value={data?.kpis?.executions_in_progress ?? "--"} />
@@ -995,6 +1007,7 @@ function PipelineDetailPage({ user }) {
   const [retryStageId, setRetryStageId] = useState("");
   const [retryParamsByStage, setRetryParamsByStage] = useState({});
   const [artifacts, setArtifacts] = useState([]);
+  const [structure, setStructure] = useState({ name: "", text: "", status: "idle" });
   const [uploadingField, setUploadingField] = useState("");
   const [approvalParamsByStage, setApprovalParamsByStage] = useState({});
   const [refreshKey, setRefreshKey] = useState(0);
@@ -1072,6 +1085,26 @@ function PipelineDetailPage({ user }) {
       cancelled = true;
     };
   }, [selectedStage?.id, (selectedStage?.output_files || []).join("|"), selectedStage?.status]);
+
+  useEffect(() => {
+    const pdb = (artifacts || []).find((artifact) => isPdbName(artifact.name) || isPdbName(artifact.path));
+    if (!pdb || !selectedStage?.id) {
+      setStructure({ name: "", text: "", status: "idle" });
+      return undefined;
+    }
+    let cancelled = false;
+    setStructure({ name: pdb.name, text: "", status: "loading" });
+    readStageArtifact(selectedStage.id, pdb.path)
+      .then((text) => {
+        if (!cancelled) setStructure({ name: pdb.name, text, status: "ready" });
+      })
+      .catch(() => {
+        if (!cancelled) setStructure({ name: pdb.name, text: "", status: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifacts, selectedStage?.id]);
 
   useEffect(() => {
     if (!selectedStage || selectedStage.status !== "waiting_for_approval") return;
@@ -1258,6 +1291,7 @@ function PipelineDetailPage({ user }) {
     >
       {error ? <div className="error-box">{error}</div> : null}
       {loading && !data ? <Skeleton label="Loading pipeline" /> : null}
+      <StageTrack stages={data?.stages} activeId={selectedStage?.id} onSelect={setSelectedStageId} />
       <div className="pipeline-detail-grid">
         <div className="stacked-panels">
           <Panel title="Pipeline state" description="Current orchestration status">
@@ -1396,6 +1430,14 @@ function PipelineDetailPage({ user }) {
                 <div className="detail-block">
                   <div className="eyebrow">Tool</div>
                   <div>{selectedStage.tool}</div>
+                </div>
+
+                <div className="detail-block">
+                  <div className="eyebrow">Structure</div>
+                  {structure.status === "loading" ? <Skeleton label="Loading structure" rows={3} /> : null}
+                  {structure.status === "error" ? <div className="empty-state compact">The PDB could not be read.</div> : null}
+                  {structure.status === "ready" ? <StructurePanel pdbText={structure.text} fileName={structure.name} /> : null}
+                  {structure.status === "idle" ? <div className="empty-state compact">No PDB artifact on the selected stage yet.</div> : null}
                 </div>
 
                 <div className="detail-block">

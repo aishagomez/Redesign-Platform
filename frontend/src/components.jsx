@@ -33,9 +33,9 @@ const NAV_ICONS = {
 export function LogoMark() {
   return (
     <svg className="logo-mark" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#163047" />
-      <path d="M16 8.2 22.6 12v8L16 23.8 9.4 20v-8L16 8.2z" fill="none" stroke="#8fd0cb" strokeWidth="1.4" />
-      <circle cx="16" cy="16" r="1.6" fill="#8fd0cb" />
+      <rect width="32" height="32" rx="7" fill="#10283a" />
+      <path d="M7 21.5c2.2-5.2 4.2-5.2 6.4 0s4.2 5.2 6.4 0 4.2-5.2 6.4 0" fill="none" stroke="#d7b56a" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M7 16.5c2.2-5.2 4.2-5.2 6.4 0s4.2 5.2 6.4 0 4.2-5.2 6.4 0" fill="none" stroke="#8fd0cb" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }
@@ -221,7 +221,7 @@ export function AppShell({ title, subtitle, actions, children, user, onLogout, o
           <LogoMark />
           <span className="brand-text">
             <span className="brand-name">Protein Redesign</span>
-            <span className="brand-subtitle">Pipeline Console</span>
+            <span className="brand-subtitle">Three-phase bench</span>
           </span>
         </div>
         <nav id="app-navigation" className="nav" aria-label="Primary">
